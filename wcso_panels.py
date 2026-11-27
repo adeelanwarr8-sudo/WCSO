@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from wcso_config import (ANALYSIS_YEARS, DEFAULT_THRESHOLDS, DEMO_SITES, END_YEARS, HANSEN_LAST_YEAR, MAX_AOI_KM2,
+from wcso_config import (ANALYSIS_YEARS, DEFAULT_THRESHOLDS, DEMO_SITES, END_YEARS, HANSEN_LAST_YEAR, MAX_AOI_KM2, MAX_UPLOAD_MB,
                          MIN_AOI_KM2, MIN_USABLE_YEARS, MONTHS, NATURA_EXAMPLES, PILOTS, SEASON_ZONES, START_YEARS)
 from wcso_map_view import bbox_area_km2, drawn_area_km2, drawn_centroid
 from wcso_styles import step
@@ -106,7 +106,12 @@ def objects_panel(area_kind: str) -> dict:
         if src == "Upload polygons":
             f = st.file_uploader("Mire polygons (GeoJSON, GeoPackage or zipped shapefile)",
                                  type=["geojson", "json", "gpkg", "zip"], key=f"{P}upload")
+            st.caption(f"Up to {MAX_UPLOAD_MB} MB per file.")
             st.selectbox("Coordinate system", ["Read from file (SWEREF 99 TM if missing)", "WGS84"], key=f"{P}crs")
+            if f is not None and f.size > MAX_UPLOAD_MB * 1024 * 1024:
+                st.error(f"{f.name} is {f.size / 1024 / 1024:.0f} MB. The limit is {MAX_UPLOAD_MB} MB; "
+                         "simplify or clip the polygons first.")
+                f = None
             ready = f is not None
             if f is not None:
                 st.caption(f"{f.name} received. Reading polygons comes in a later step.")

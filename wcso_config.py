@@ -82,6 +82,7 @@ VEG_CLASSES = {
 
 MAX_AOI_KM2 = 500   # largest study area for a live run (to be confirmed by a timing test in step 2)
 MIN_AOI_KM2 = 1
+MAX_UPLOAD_MB = 50
 
 # Analysis period: yearly summer composites, 2019–2026 (2018 drought summer excluded on purpose)
 ANALYSIS_YEARS = list(range(2019, 2027))

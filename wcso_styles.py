@@ -1,4 +1,6 @@
 """Page styling and small HTML building blocks."""
+from pathlib import Path
+
 import streamlit as st
 
 from wcso_config import COLORS, PRIORITY_COLORS
@@ -44,8 +46,19 @@ CSS = f"""
 """
 
 
+THEME_FILE = Path(__file__).with_name("wcso_theme.css")
+
+
+def _theme_css() -> str:
+    """Theme rules from wcso_theme.css (green buttons, pills, tabs, sliders...)."""
+    try:
+        return "<style>\n" + THEME_FILE.read_text(encoding="utf-8") + "\n</style>"
+    except OSError:
+        return ""
+
+
 def inject_css():
-    st.markdown(CSS, unsafe_allow_html=True)
+    st.markdown(_theme_css() + CSS, unsafe_allow_html=True)
 
 
 def header(ee_status: str = "off"):

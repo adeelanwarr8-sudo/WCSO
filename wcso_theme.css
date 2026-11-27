@@ -1,0 +1,274 @@
+/* =====================================================================
+   WCSO theme — forest green on a soft grey-green background.
+   Loaded by wcso_styles.inject_css(), so it works without
+   .streamlit/config.toml. Selectors target Streamlit 1.5x–1.6x.
+   ===================================================================== */
+
+:root {
+  --wcso-green: #1f5c45;
+  --wcso-green-hover: #184a37;
+  --wcso-green-dark: #123829;
+  --wcso-green-light: #e3efe8;
+  --wcso-green-tint: #f0f6f2;
+  --wcso-bg: #f4f6f4;
+  --wcso-surface: #ffffff;
+  --wcso-ink: #17201b;
+  --wcso-muted: #5b6b62;
+  --wcso-line: #d6ded9;
+  --wcso-focus: rgba(31, 92, 69, 0.28);
+  --wcso-radius: 8px;
+}
+
+/* ---------- Page ---------- */
+html, body, [data-testid="stAppViewContainer"], [data-testid="stApp"] {
+  background: var(--wcso-bg) !important;
+  color: var(--wcso-ink);
+  font-family: "Source Sans 3", "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+[data-testid="stHeader"] { background: transparent !important; }
+[data-testid="stSidebar"] { background: var(--wcso-surface) !important; }
+a, a:visited { color: var(--wcso-green) !important; }
+a:hover { color: var(--wcso-green-hover) !important; }
+::selection { background: var(--wcso-green-light); }
+
+/* ---------- Bordered containers (the two columns' panels) ---------- */
+[data-testid="stVerticalBlockBorderWrapper"] {
+  background: var(--wcso-surface);
+  border-color: var(--wcso-line) !important;
+  border-radius: 12px !important;
+}
+
+/* ---------- Buttons ---------- */
+/* Primary (▶ Run screening) */
+button[data-testid="stBaseButton-primary"],
+[data-testid="stFormSubmitButton"] button {
+  background-color: var(--wcso-green) !important;
+  border: 1px solid var(--wcso-green) !important;
+  color: #fff !important;
+  font-weight: 600;
+  border-radius: var(--wcso-radius) !important;
+}
+button[data-testid="stBaseButton-primary"]:hover:not(:disabled) {
+  background-color: var(--wcso-green-hover) !important;
+  border-color: var(--wcso-green-hover) !important;
+}
+button[data-testid="stBaseButton-primary"]:disabled {
+  background-color: #a9bdb3 !important;
+  border-color: #a9bdb3 !important;
+  color: #f4f6f4 !important;
+}
+
+/* Secondary (Reset, Clear drawn area, downloads, file-upload Browse) */
+button[data-testid="stBaseButton-secondary"],
+[data-testid="stDownloadButton"] button,
+[data-testid="stFileUploaderDropzone"] button {
+  background-color: var(--wcso-surface) !important;
+  border: 1px solid var(--wcso-line) !important;
+  color: var(--wcso-ink) !important;
+  border-radius: var(--wcso-radius) !important;
+}
+button[data-testid="stBaseButton-secondary"]:hover:not(:disabled),
+[data-testid="stDownloadButton"] button:hover,
+[data-testid="stFileUploaderDropzone"] button:hover {
+  border-color: var(--wcso-green) !important;
+  color: var(--wcso-green) !important;
+  background-color: var(--wcso-green-tint) !important;
+}
+
+/* Focus ring for every button */
+button:focus-visible,
+button:focus:not(:active) {
+  box-shadow: 0 0 0 3px var(--wcso-focus) !important;
+  outline: none !important;
+}
+
+/* ---------- Pills and segmented controls (pilot county, months, area type) ---------- */
+button[data-testid="stBaseButton-pills"],
+button[data-testid="stBaseButton-segmented_control"] {
+  background-color: var(--wcso-surface) !important;
+  border-color: var(--wcso-line) !important;
+  color: var(--wcso-ink) !important;
+}
+button[data-testid="stBaseButton-pills"]:hover,
+button[data-testid="stBaseButton-segmented_control"]:hover {
+  border-color: var(--wcso-green) !important;
+  color: var(--wcso-green) !important;
+}
+button[data-testid="stBaseButton-pillsActive"],
+button[data-testid="stBaseButton-segmented_controlActive"] {
+  background-color: var(--wcso-green-light) !important;
+  border-color: var(--wcso-green) !important;
+  color: var(--wcso-green-dark) !important;
+  font-weight: 600;
+}
+
+/* ---------- Tabs (results) ---------- */
+[data-baseweb="tab-list"] { gap: 4px; }
+button[data-baseweb="tab"] { color: var(--wcso-muted) !important; }
+button[data-baseweb="tab"]:hover { color: var(--wcso-green) !important; }
+button[data-baseweb="tab"][aria-selected="true"] {
+  color: var(--wcso-green) !important;
+  font-weight: 600;
+}
+[data-baseweb="tab-highlight"] { background-color: var(--wcso-green) !important; }
+[data-baseweb="tab-border"] { background-color: var(--wcso-line) !important; }
+
+/* ---------- Checkboxes, toggles, radios ---------- */
+label[data-baseweb="checkbox"]:has(input:checked) > span:first-child {
+  background-color: var(--wcso-green) !important;
+  border-color: var(--wcso-green) !important;
+}
+label[data-baseweb="checkbox"]:has(input[role="switch"]:checked) > div:first-child,
+[data-testid="stToggle"] label:has(input:checked) > div:first-child {
+  background-color: var(--wcso-green) !important;
+}
+label[data-baseweb="radio"]:has(input:checked) > div:first-child {
+  background-color: var(--wcso-green) !important;
+  border-color: var(--wcso-green) !important;
+}
+
+/* ---------- Sliders (edge buffer, thresholds) ---------- */
+div[data-baseweb="slider"] div[role="slider"] {
+  background-color: var(--wcso-green) !important;
+  border-color: var(--wcso-green) !important;
+  box-shadow: none !important;
+}
+div[data-baseweb="slider"] div[role="slider"]:focus {
+  box-shadow: 0 0 0 4px var(--wcso-focus) !important;
+}
+[data-testid="stSliderThumbValue"] { color: var(--wcso-green) !important; font-weight: 600; }
+[data-testid="stSliderTickBarMin"], [data-testid="stSliderTickBarMax"] { color: var(--wcso-muted); }
+
+/* ---------- Text, number and select inputs ---------- */
+div[data-baseweb="input"], div[data-baseweb="select"] > div, div[data-baseweb="textarea"] {
+  background-color: var(--wcso-surface) !important;
+  border-color: var(--wcso-line) !important;
+  border-radius: var(--wcso-radius) !important;
+}
+div[data-baseweb="input"]:focus-within,
+div[data-baseweb="select"] > div:focus-within,
+div[data-baseweb="textarea"]:focus-within {
+  border-color: var(--wcso-green) !important;
+  box-shadow: 0 0 0 3px var(--wcso-focus) !important;
+}
+li[role="option"][aria-selected="true"] { background-color: var(--wcso-green-light) !important; }
+span[data-baseweb="tag"] { background-color: var(--wcso-green) !important; }
+
+/* ---------- File uploader ---------- */
+[data-testid="stFileUploaderDropzone"] {
+  background-color: var(--wcso-green-tint) !important;
+  border: 1px dashed #9fb3a7 !important;
+  border-radius: var(--wcso-radius) !important;
+}
+/* Hide Streamlit's default "Limit 200MB per file" line; the app shows its own 50 MB note */
+[data-testid="stFileUploaderDropzoneInstructions"] small { display: none !important; }
+
+/* ---------- Expanders ---------- */
+[data-testid="stExpander"] details {
+  background: var(--wcso-surface);
+  border-color: var(--wcso-line) !important;
+  border-radius: var(--wcso-radius) !important;
+}
+[data-testid="stExpander"] summary:hover { color: var(--wcso-green) !important; }
+[data-testid="stExpander"] summary:hover svg { fill: var(--wcso-green) !important; }
+
+/* ---------- Alerts (info / success / warning) ---------- */
+[data-testid="stAlertContentSuccess"] { color: var(--wcso-green-dark) !important; }
+div[data-testid="stAlert"]:has([data-testid="stAlertContentSuccess"]) > div {
+  background-color: var(--wcso-green-light) !important;
+}
+
+/* ---------- Tables ---------- */
+[data-testid="stDataFrame"], [data-testid="stTable"] {
+  border: 1px solid var(--wcso-line);
+  border-radius: var(--wcso-radius);
+  overflow: hidden;
+}
+
+/* ---------- Progress and spinner ---------- */
+[data-testid="stProgress"] div[role="progressbar"] > div > div { background-color: var(--wcso-green) !important; }
+[data-testid="stSpinner"] i, [data-testid="stSpinner"] svg { color: var(--wcso-green) !important; border-top-color: var(--wcso-green) !important; }
+
+/* ---------- Metric ---------- */
+[data-testid="stMetricValue"] { color: var(--wcso-ink); }
+
+/* ---------- Leaflet map frame ---------- */
+iframe[title="streamlit_folium.st_folium"] {
+  border: 1px solid var(--wcso-line) !important;
+  border-radius: 10px;
+}
+
+/* =====================================================================
+   Streamlit 1.6x widgets built on React Aria (the rules above using
+   BaseWeb selectors cover older versions; these cover the current one)
+   ===================================================================== */
+
+/* Pills, segmented controls, multi-select pills: selected state */
+[data-testid="stButtonGroup"] button[aria-checked="true"],
+[data-testid="stButtonGroup"] button[aria-pressed="true"],
+[data-testid="stButtonGroup"] button[data-selected="true"] {
+  background-color: var(--wcso-green-light) !important;
+  border-color: var(--wcso-green) !important;
+  color: var(--wcso-green-dark) !important;
+  outline-color: var(--wcso-green) !important;
+  font-weight: 600;
+}
+[data-testid="stButtonGroup"] button[aria-checked="true"] *,
+[data-testid="stButtonGroup"] button[aria-pressed="true"] *,
+[data-testid="stButtonGroup"] button[data-selected="true"] * {
+  color: var(--wcso-green-dark) !important;
+  border-color: var(--wcso-green) !important;
+  outline-color: var(--wcso-green) !important;
+}
+/* Pills: hover and keyboard focus on unselected buttons */
+[data-testid="stButtonGroup"] button:hover {
+  border-color: var(--wcso-green) !important;
+}
+[data-testid="stButtonGroup"] button:hover * { color: var(--wcso-green) !important; }
+[data-testid="stButtonGroup"] button:focus-visible {
+  box-shadow: 0 0 0 3px var(--wcso-focus) !important;
+  outline: none !important;
+}
+
+/* Tabs: selected label and the moving underline */
+[data-testid="stTab"]:hover,
+[data-testid="stTab"]:hover * { color: var(--wcso-green) !important; }
+[data-testid="stTab"][aria-selected="true"],
+[data-testid="stTab"][aria-selected="true"] * {
+  color: var(--wcso-green) !important;
+  border-color: var(--wcso-green) !important;
+  outline-color: var(--wcso-green) !important;
+}
+[data-testid="stTab"][aria-selected="true"] p { font-weight: 600; }
+[data-testid="stTab"] .react-aria-SelectionIndicator {
+  background-color: var(--wcso-green) !important;
+  border-color: var(--wcso-green) !important;
+}
+
+/* Checkbox and toggle: ticked box */
+[data-testid="stCheckbox"][data-selected="true"] label > div:not([data-testid]),
+[data-testid="stCheckbox"] label[data-selected="true"] > div:not([data-testid]) {
+  background-color: var(--wcso-green) !important;
+  border-color: var(--wcso-green) !important;
+}
+
+/* Radio buttons */
+[data-testid="stRadio"] label[data-selected="true"] > div:not([data-testid]) {
+  background-color: var(--wcso-green) !important;
+  border-color: var(--wcso-green) !important;
+}
+
+/* Slider thumb (the only child positioned with an inline "left") */
+[data-testid="stSlider"] [role="group"] > div > div[style*="left"] {
+  background-color: var(--wcso-green) !important;
+  border-color: var(--wcso-green) !important;
+}
+/* Slider track: Streamlit bakes the red fill into a gradient, so shift its hue to the theme green */
+[data-testid="stSlider"] [role="group"] > div > div:first-child:not([style*="left"]) {
+  filter: hue-rotate(166deg) saturate(0.6) brightness(0.82);
+}
+[data-testid="stSlider"] [role="group"] > div > div:has(input[type="range"]:focus-visible) {
+  box-shadow: 0 0 0 4px var(--wcso-focus) !important;
+}
+[data-testid="stSliderThumbValue"],
+[data-testid="stSliderThumbValue"] * { color: var(--wcso-green) !important; }

@@ -51,15 +51,16 @@ wcso_mock_data.py         example results (replaced step by step)
 wcso_styles.py            styling and small HTML blocks
 pilot_counties.geojson    Jönköping, Dalarna, Norrbotten outlines (WGS84, simplified)
 test_ui.py                smoke tests: pytest -q
-streamlit_config.toml     app theme; copy its content to .streamlit/config.toml (see below)
+wcso_theme.css            app theme (green buttons, pills, tabs, slider, checkbox), loaded by wcso_styles.py
+streamlit_config.toml     optional; same colours as Streamlit settings (see below)
 requirements.txt, README.md, .gitignore
 ```
 
 ### App theme (one folder file)
 
-Streamlit reads its theme only from `.streamlit/config.toml`. On GitHub: **Add file → Create new file**, type
-`.streamlit/config.toml` as the name (the slash creates the folder), and paste the content of
-`streamlit_config.toml`. Without it the app still runs, with Streamlit's default colours.
+The theme comes from `wcso_theme.css`, which the app loads itself, so no folder is needed.
+The 50 MB upload limit is checked in the app. `streamlit_config.toml` is optional: copied to
+`.streamlit/config.toml` it also sets the theme in Streamlit's own settings.
 
 ## Data sources
 
