@@ -38,13 +38,14 @@ def drawn_centroid(feature: dict) -> tuple[float, float]:
     return c.y, c.x
 
 
-def build_map(center, zoom, show_results: bool, selected_pilot: str | None) -> folium.Map:
+def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi: dict | None = None) -> folium.Map:
     m = folium.Map(location=center, zoom_start=zoom, tiles=None, control_scale=True)
-    folium.TileLayer("OpenStreetMap", name="OpenStreetMap").add_to(m)
+    # Base layers: only one is shown at a time (imagery first, it suits mires best)
     folium.TileLayer(
         tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-        attr="Esri World Imagery", name="Esri imagery",
+        attr="Esri World Imagery", name="Esri imagery", show=True,
     ).add_to(m)
+    folium.TileLayer("OpenStreetMap", name="OpenStreetMap", show=False).add_to(m)
 
     def county_style(feat):
         name = feat["properties"]["county"]
@@ -73,6 +74,15 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None) -> f
                 aliases=["Object", "Priority", "Flags", "Dominant type", "Area (ha)"]),
         ).add_to(m)
 
+    if aoi:
+        folium.GeoJson(
+            aoi, name="Drawn study area",
+            style_function=lambda f: {"color": "#ffffff", "weight": 3, "dashArray": "8 6", "fill": True,
+                                      "fillColor": "#ffffff", "fillOpacity": 0.05},
+        ).add_to(m)
+        b = shape(aoi["geometry"]).bounds
+        m.fit_bounds([[b[1], b[0]], [b[3], b[2]]], padding=(20, 20))
+
     for label in ("CIR baseline (step 3)", "CIR recent (step 3)", "ΔNDVI (step 3)", "ΔNDMI (step 3)",
                   "NMD2023 vegetation types (step 3)"):
         folium.FeatureGroup(name=label, show=False).add_to(m)
@@ -89,8 +99,9 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None) -> f
     return m
 
 
-def render_map(center, zoom, show_results: bool, selected_pilot: str | None, key: str = "wcso_map"):
-    m = build_map(center, zoom, show_results, selected_pilot)
+def render_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi: dict | None = None,
+               key: str = "wcso_map"):
+    m = build_map(center, zoom, show_results, selected_pilot, aoi)
     return st_folium(m, height=520, use_container_width=True, key=key,
                      returned_objects=["all_drawings"])
 

@@ -85,3 +85,20 @@ def test_fixed_analysis_years_and_no_pilot_county_option():
     assert "Pilot county" not in at.segmented_control(key="wcso_area_kind").options
     assert len(at.select_slider) == 0              # no year sliders any more
     assert any("2019–2026" in m.value for m in at.markdown)
+
+
+def test_drawn_area_is_kept_after_map_rerender_and_can_be_cleared():
+    at = _new()
+    rect = {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [[
+        [13.90, 57.25], [14.00, 57.25], [14.00, 57.33], [13.90, 57.33], [13.90, 57.25]]]}}
+    at.session_state["wcso_map"] = {"all_drawings": [rect]}
+    at.run()
+    assert not at.exception, at.exception
+    assert any("Drawn area: 5" in m.value for m in at.markdown)          # ~54 km² measured
+    # the map is rebuilt and reports no drawings: the drawn area must survive
+    at.session_state["wcso_map"] = {"all_drawings": []}
+    at.run()
+    assert any("Drawn area: 5" in m.value for m in at.markdown)
+    [b for b in at.button if b.label == "Clear drawn area"][0].click().run()
+    assert not at.exception, at.exception
+    assert not any("Drawn area:" in m.value for m in at.markdown)

@@ -55,6 +55,10 @@ def study_area_panel(drawings: list | None) -> dict:
                     '<span style="color:#7a4b00">Coverage check against the pilot domain comes in step 2</span></div>',
                     unsafe_allow_html=True)
                 out.update(lat=lat, label=f"Drawn area {area:,.1f} km²", ready=ok)
+                if st.button("Clear drawn area", key=f"{P}clear_aoi"):
+                    st.session_state.pop(f"{P}aoi", None)
+                    st.session_state.pop("wcso_map", None)
+                    st.rerun()
             else:
                 st.markdown('<div class="infobox">Use the <b>polygon</b> or <b>rectangle</b> tool on the map '
                             f'to draw inside the {pilot} pilot domain. Size {MIN_AOI_KM2}–{MAX_AOI_KM2} km².</div>', unsafe_allow_html=True)

@@ -10,7 +10,7 @@ import streamlit as st
 import wcso_panels as panels
 import wcso_results as results
 from wcso_config import APP_TITLE, DEMO_SITES, PILOTS
-from wcso_map_view import drawn_centroid, render_map
+from wcso_map_view import render_map
 from wcso_mock_data import ranked_objects
 from wcso_styles import header, inject_css, priority_legend
 
@@ -28,9 +28,15 @@ if st.session_state.get(f"{P}do_reset"):
             del st.session_state[k]
     st.rerun()
 
-# The map sits in the right column but the panels need its drawings first: read the last map state.
+# The map sits in the right column but the panels need its drawing first. Keep the latest drawn shape in
+# session state, because the map is rebuilt on every rerun and then reports no drawings of its own.
 map_state = st.session_state.get(MAP_KEY) or {}
-drawings = map_state.get("all_drawings") or []
+new_drawings = [d for d in (map_state.get("all_drawings") or [])
+                if d.get("geometry", {}).get("type") in ("Polygon", "MultiPolygon")]
+if new_drawings and new_drawings[-1] != st.session_state.get(f"{P}aoi"):
+    st.session_state[f"{P}aoi"] = new_drawings[-1]
+aoi = st.session_state.get(f"{P}aoi")
+drawings = [aoi] if aoi else []
 
 left, right = st.columns([1, 2.3], gap="large")
 
@@ -59,8 +65,6 @@ if area["kind"] == "Demo site" and st.session_state.get(f"{P}demo") in DEMO_SITE
     center, zoom = d["center"], d["zoom"]
 elif has_results:
     center, zoom = DEMO_SITES["Store Mosse (Jönköping)"]["center"], 12
-elif drawings and area["kind"] == "Draw on map":
-    center, zoom = drawn_centroid(drawings[-1]), 11
 else:
     center, zoom = PILOTS[area["pilot"]]["center"], PILOTS[area["pilot"]]["zoom"]
 
@@ -74,7 +78,8 @@ with right:
 
     mc, lc = st.columns([5, 1])
     with mc:
-        render_map(center, zoom, show_results=has_results, selected_pilot=area["pilot"], key=MAP_KEY)
+        render_map(center, zoom, show_results=has_results, selected_pilot=area["pilot"],
+                   aoi=aoi if area["kind"] == "Draw on map" else None, key=MAP_KEY)
     with lc:
         priority_legend()
         st.caption("Dashed white line: your drawn study area. Dashed green outline: Norrbotten preview.")
