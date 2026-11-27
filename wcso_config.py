@@ -1,0 +1,91 @@
+"""Static settings for the WCSO interface (no Earth Engine)."""
+
+APP_TITLE = "Wetland Change Screening Observatory"
+APP_SUBTITLE = ("Satellite screening of open mires for follow-up by IR aerial-photo interpretation "
+                "and fieldwork · pilot counties in Sweden")
+
+COLORS = {
+    "green": "#1f5c45",
+    "green_dark": "#14402f",
+    "green_light": "#e2f0e8",
+    "ink": "#17201b",
+    "muted": "#52615a",
+    "line": "#dfe5e1",
+    "bg": "#f4f6f4",
+}
+
+PRIORITY_COLORS = {
+    "High": "#b03a2e",
+    "Medium": "#d9822b",
+    "Low": "#e8c547",
+    "None": "#2e6fa8",
+    "Check data": "#7f8c8d",
+}
+PRIORITY_ORDER = ["High", "Medium", "Low", "None", "Check data"]
+
+# Pilot domains = county ∩ Brockmann open-wetland vegetation mapping (NMD2023 v2.1)
+PILOTS = {
+    "Jönköping": {"code": "06", "status": "Pilot", "zone": "south", "typed_pct": 90.3,
+                  "domain_km2": 11099, "open_wetland_ha": 44264, "center": (57.52, 14.41), "zoom": 8},
+    "Dalarna": {"code": "20", "status": "Pilot", "zone": "central", "typed_pct": 94.4,
+                "domain_km2": 27771, "open_wetland_ha": 199094, "center": (60.97, 14.35), "zoom": 7},
+    "Norrbotten": {"code": "25", "status": "Preview", "zone": "north", "typed_pct": 94.7,
+                   "domain_km2": 52986, "open_wetland_ha": 725148, "center": (66.6, 21.3), "zoom": 6},
+}
+
+DEMO_SITES = {
+    "Store Mosse (Jönköping)": {"pilot": "Jönköping", "center": (57.29, 13.95), "zoom": 12},
+    "Komosse (Jönköping)": {"pilot": "Jönköping", "center": (57.66, 13.72), "zoom": 12},
+}
+
+# Example names only, until the Natura 2000 layer is connected
+NATURA_EXAMPLES = {
+    "Jönköping": ["Store Mosse", "Komosse"],
+    "Dalarna": ["Example site A (Dalarna)", "Example site B (Dalarna)"],
+    "Norrbotten": ["Example site A (Norrbotten)", "Example site B (Norrbotten)"],
+}
+
+MONTHS = {5: "May", 6: "Jun", 7: "Jul", 8: "Aug", 9: "Sep"}
+SEASON_ZONES = {
+    "south": {"label": "South zone, below 60°N", "best": [7, 8], "acceptable": [6, 7, 8],
+              "note": "June–August is also acceptable here."},
+    "central": {"label": "Central zone, 60–65°N", "best": [7, 8], "acceptable": [6, 7, 8],
+                "note": "June–August is acceptable if June is snow-free."},
+    "north": {"label": "North zone, above 65°N", "best": [7, 8], "acceptable": [7, 8],
+              "note": "Avoid June (late snow, meltwater) and September (frost, low sun)."},
+}
+
+FLAGS = {
+    "encroachment": ("Encroachment", 2),
+    "drying": ("Drying", 2),
+    "edge": ("Edge clear-cut", 2),
+    "conversion": ("Conversion", 3),
+    "water": ("Open-water change", 1),
+}
+
+DEFAULT_THRESHOLDS = {
+    "dndvi_min": 0.05, "dtrees_min": 0.10, "ndvi_slope_min": 0.008,
+    "dndmi_max": -0.05, "dvv_max": -1.0, "edge_loss_min": 0.05,
+    "conv_min": 0.02, "dwater_abs_min": 0.05, "min_years": 5,
+}
+
+VEG_CLASSES = {
+    211: ("Buskmyr", "Shrub mire"),
+    212: ("Ristuvemyr", "Heath mire"),
+    213: ("Fastmattemyr, mager", "Low-grass mire"),
+    214: ("Fastmattemyr, frodig", "Tall-grass mire"),
+    215: ("Sumpkärr", "Marsh"),
+    216: ("Mjukmattemyr", "Firm moss mire"),
+    217: ("Lösbottenmyr", "Wet moss mire"),
+    218: ("Övrig öppen myr", "Other open mire"),
+}
+
+MAX_AOI_KM2 = 500   # largest study area for a live run (to be confirmed by a timing test in step 2)
+MIN_AOI_KM2 = 1
+
+# Analysis period: yearly summer composites, 2019–2026 (2018 drought summer excluded on purpose)
+ANALYSIS_YEARS = list(range(2019, 2027))
+START_YEARS = (2019, 2020)
+END_YEARS = (2025, 2026)
+HANSEN_LAST_YEAR = 2024   # latest Global Forest Change release (v1.12)
+MIN_USABLE_YEARS = 5      # of 8 summers; fewer = "Check data"

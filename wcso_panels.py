@@ -1,0 +1,203 @@
+"""Left-column input panels (steps 1–5). Interface only: values are collected, not yet analysed."""
+from __future__ import annotations
+
+import streamlit as st
+
+from wcso_config import (ANALYSIS_YEARS, DEFAULT_THRESHOLDS, DEMO_SITES, END_YEARS, HANSEN_LAST_YEAR, MAX_AOI_KM2,
+                         MIN_AOI_KM2, MIN_USABLE_YEARS, MONTHS, NATURA_EXAMPLES, PILOTS, SEASON_ZONES, START_YEARS)
+from wcso_map_view import bbox_area_km2, drawn_area_km2, drawn_centroid
+from wcso_styles import step
+
+P = "wcso_"
+AREA_OPTIONS = ["Draw on map", "Natura 2000 site", "Bounding box", "Uploaded extent", "Demo site"]
+PILOT_LABELS = {"Jönköping": "Jönköping", "Dalarna": "Dalarna", "Norrbotten": "Norrbotten (preview)"}
+
+
+def size_check(area_km2: float) -> tuple[bool, str]:
+    """Study-area size rule shared by every option."""
+    if area_km2 > MAX_AOI_KM2:
+        return False, f'<span style="color:#b03a2e;font-weight:600">✗ {area_km2:,.0f} km² is above the {MAX_AOI_KM2} km² limit; use a smaller area</span>'
+    if area_km2 < MIN_AOI_KM2:
+        return False, f'<span style="color:#b03a2e;font-weight:600">✗ Below the {MIN_AOI_KM2} km² minimum</span>'
+    return True, f'<span class="ok-text">✓ Within the {MIN_AOI_KM2}–{MAX_AOI_KM2} km² size range</span>'
+
+
+def zone_for_lat(lat: float) -> str:
+    if lat < 60:
+        return "south"
+    if lat < 65:
+        return "central"
+    return "north"
+
+
+# ------------------------------------------------------------------ step 1
+def study_area_panel(drawings: list | None) -> dict:
+    with st.container(border=True):
+        header = st.empty()
+        kind = st.segmented_control("Area type", AREA_OPTIONS, default="Draw on map", key=f"{P}area_kind",
+                                    label_visibility="collapsed") or "Draw on map"
+        pilot_label = st.pills("Pilot domain", list(PILOT_LABELS.values()), default="Jönköping",
+                               key=f"{P}pilot") or "Jönköping"
+        pilot = next(k for k, v in PILOT_LABELS.items() if v == pilot_label)
+        p = PILOTS[pilot]
+        out = {"kind": kind, "pilot": pilot, "lat": p["center"][0], "label": pilot, "ready": True}
+
+        if kind == "Draw on map":
+            if drawings:
+                feat = drawings[-1]
+                area = drawn_area_km2(feat)
+                lat, lon = drawn_centroid(feat)
+                gtype = feat["geometry"]["type"].lower()
+                ok, status = size_check(area)
+                st.markdown(
+                    f'<div class="infobox"><b>Drawn area: {area:,.1f} km² · {gtype}</b><br>'
+                    f'Centre {lat:.2f}°N, {lon:.2f}°E<br>{status}<br>'
+                    '<span style="color:#7a4b00">Coverage check against the pilot domain comes in step 2</span></div>',
+                    unsafe_allow_html=True)
+                out.update(lat=lat, label=f"Drawn area {area:,.1f} km²", ready=ok)
+            else:
+                st.markdown('<div class="infobox">Use the <b>polygon</b> or <b>rectangle</b> tool on the map '
+                            f'to draw inside the {pilot} pilot domain. Size {MIN_AOI_KM2}–{MAX_AOI_KM2} km².</div>', unsafe_allow_html=True)
+                out["ready"] = False
+        elif kind == "Natura 2000 site":
+            q = st.text_input("Filter site names", key=f"{P}n2k_q", placeholder="e.g. mosse")
+            names = [n for n in NATURA_EXAMPLES[pilot] if q.lower() in n.lower()] or NATURA_EXAMPLES[pilot]
+            site = st.selectbox(f"Site in {pilot} ({len(names)} shown)", names, key=f"{P}n2k")
+            st.caption(f"Example list. The full Natura 2000 layer is connected in a later step; "
+                       f"sites larger than {MAX_AOI_KM2} km² will be refused.")
+            out["label"] = site
+        elif kind == "Bounding box":
+            c1, c2 = st.columns(2)
+            w = c1.number_input("West (lon)", value=13.85, format="%.4f", key=f"{P}w")
+            e = c2.number_input("East (lon)", value=14.05, format="%.4f", key=f"{P}e")
+            s = c1.number_input("South (lat)", value=57.23, format="%.4f", key=f"{P}s")
+            n = c2.number_input("North (lat)", value=57.35, format="%.4f", key=f"{P}n")
+            if e > w and n > s:
+                ok, status = size_check(bbox_area_km2(w, s, e, n))
+                st.markdown(f'<div class="infobox">{status}</div>', unsafe_allow_html=True)
+            else:
+                ok = False
+                st.error("East must be greater than west, and north greater than south.")
+            out.update(lat=(s + n) / 2, label=f"Box {w:.2f}–{e:.2f}°E, {s:.2f}–{n:.2f}°N", ready=ok)
+        elif kind == "Uploaded extent":
+            st.markdown('<div class="infobox">The extent of the polygons uploaded in step 2 becomes the study area '
+                        f'(size {MIN_AOI_KM2}–{MAX_AOI_KM2} km²).</div>', unsafe_allow_html=True)
+        else:
+            demos = [k for k, v in DEMO_SITES.items() if v["pilot"] == pilot] or list(DEMO_SITES)
+            site = st.selectbox("Demo site", demos, key=f"{P}demo")
+            out.update(lat=DEMO_SITES[site]["center"][0], label=site)
+        with header:
+            step(1, "Study area", "ready" if out["ready"] else "wait")
+    return out
+
+
+# ------------------------------------------------------------------ step 2
+def objects_panel(area_kind: str) -> dict:
+    with st.container(border=True):
+        header = st.empty()
+        src = st.segmented_control("Object source", ["Upload polygons", "Earth Engine asset", "Derive from NMD wetland"],
+                                   default="Upload polygons", key=f"{P}obj_src",
+                                   label_visibility="collapsed") or "Upload polygons"
+        ready = False
+        if src == "Upload polygons":
+            f = st.file_uploader("Mire polygons (GeoJSON, GeoPackage or zipped shapefile)",
+                                 type=["geojson", "json", "gpkg", "zip"], key=f"{P}upload")
+            st.selectbox("Coordinate system", ["Read from file (SWEREF 99 TM if missing)", "WGS84"], key=f"{P}crs")
+            ready = f is not None
+            if f is not None:
+                st.caption(f"{f.name} received. Reading polygons comes in a later step.")
+        elif src == "Earth Engine asset":
+            a = st.text_input("Asset id", placeholder="projects/ee-adeelanwarr8/assets/wcso/vmi_jonkoping",
+                              key=f"{P}asset")
+            ready = bool(a)
+        else:
+            st.markdown('<div class="infobox">Open-wetland patches from NMD2023 (codes 200, 211–228) inside the '
+                        'study area become the objects. Not an inventory; marked as derived.</div>',
+                        unsafe_allow_html=True)
+            ready = True
+        c1, c2 = st.columns(2)
+        min_ha = c1.number_input("Min. size (ha)", 0.5, 500.0, 5.0, 0.5, key=f"{P}minha")
+        max_n = int(c2.number_input("Max. objects", 10, 1000, 250, 10, key=f"{P}maxn"))
+        if area_kind == "Uploaded extent" and src != "Upload polygons":
+            st.warning("“Uploaded extent” needs an upload here.")
+            ready = False
+        with header:
+            step(2, "Mire objects", "ready" if ready else "wait")
+    return {"source": src, "ready": ready, "min_ha": min_ha, "max_n": max_n}
+
+
+# ------------------------------------------------------------------ step 3
+def periods_panel(lat: float) -> dict:
+    zone = zone_for_lat(lat)
+    z = SEASON_ZONES[zone]
+    with st.container(border=True):
+        step(3, "Years, season and sensors", "ready")
+        st.markdown(
+            f'<div class="infobox"><b>Analysis years: {ANALYSIS_YEARS[0]}–{ANALYSIS_YEARS[-1]}, yearly '
+            f'({len(ANALYSIS_YEARS)} summers)</b><br>'
+            f'Change = trend across all {len(ANALYSIS_YEARS)} summers <i>and</i> start ({START_YEARS[0]}–{START_YEARS[1]}) '
+            f'vs end ({END_YEARS[0]}–{END_YEARS[1]})<br>'
+            f'2018 left out: extreme drought summer<br>'
+            f'Forest-loss data (Hansen) runs to {HANSEN_LAST_YEAR}</div>', unsafe_allow_html=True)
+
+        default_months = [MONTHS[m] for m in z["best"]]
+        months = st.pills("Season (same months every year)", list(MONTHS.values()), selection_mode="multi",
+                          default=default_months, key=f"{P}months") or []
+        st.markdown(
+            f'<div class="reco"><b>Recommended for {lat:.1f}°N ({z["label"]}): July–August</b><br>'
+            f'Peak growing season: full vegetation, no snow or meltwater, before autumn yellowing. {z["note"]}</div>',
+            unsafe_allow_html=True)
+        nums = sorted(k for k, v in MONTHS.items() if v in months)
+        if not nums:
+            st.error("Pick at least one month.")
+        elif any(m in (5, 9) for m in nums):
+            st.warning("May and September are outside the recommended season.")
+        elif any(m not in z["acceptable"] for m in nums):
+            st.warning("These months are outside the acceptable range for this zone.")
+        elif nums != list(range(nums[0], nums[-1] + 1)):
+            st.info("Months are not consecutive; composites will skip the gap.")
+
+        edge = st.slider("Edge ring for clear-cuts (m)", 30, 300, 100, 10, key=f"{P}edge")
+        s1 = st.checkbox("Sentinel-1 wetness (VV) as supporting evidence", True, key=f"{P}s1")
+    return {"years": ANALYSIS_YEARS, "base": START_YEARS, "recent": END_YEARS, "months": nums, "zone": zone,
+            "edge_m": edge, "s1": s1, "ready": bool(nums)}
+
+
+# ------------------------------------------------------------------ step 4
+def thresholds_panel() -> dict:
+    d = DEFAULT_THRESHOLDS
+    with st.container(border=True):
+        step(4, "Change thresholds", "ready")
+        st.caption("ΔNDVI ≥ 0.05 · ΔNDMI ≤ −0.05 · edge loss ≥ 5% · converted ≥ 2% · |Δwater| ≥ 0.05. "
+                   "A flag needs the 2019–2026 trend and the start-to-end change to agree.")
+        with st.expander("Adjust thresholds"):
+            c1, c2 = st.columns(2)
+            th = {
+                "dndvi_min": c1.number_input("ΔNDVI ≥", value=d["dndvi_min"], step=0.01, format="%.3f", key=f"{P}t1"),
+                "dtrees_min": c2.number_input("ΔDW trees ≥", value=d["dtrees_min"], step=0.01, format="%.2f", key=f"{P}t2"),
+                "ndvi_slope_min": c1.number_input("NDVI slope ≥ /yr", value=d["ndvi_slope_min"], step=0.001, format="%.3f", key=f"{P}t3"),
+                "dndmi_max": c2.number_input("ΔNDMI ≤", value=d["dndmi_max"], step=0.01, format="%.3f", key=f"{P}t4"),
+                "dvv_max": c1.number_input("ΔVV ≤ (dB)", value=d["dvv_max"], step=0.1, format="%.1f", key=f"{P}t5"),
+                "edge_loss_min": c2.number_input("Edge loss ≥", value=d["edge_loss_min"], step=0.01, format="%.2f", key=f"{P}t6"),
+                "conv_min": c1.number_input("Converted ≥", value=d["conv_min"], step=0.01, format="%.2f", key=f"{P}t7"),
+                "dwater_abs_min": c2.number_input("|ΔWater| ≥", value=d["dwater_abs_min"], step=0.01, format="%.2f", key=f"{P}t8"),
+                "min_years": int(c1.number_input("Min. usable summers (of 8)", min_value=3, max_value=8,
+                                                 value=d["min_years"], step=1, key=f"{P}t9")),
+            }
+            st.caption("Weights: conversion 3; encroachment, drying, edge clear-cut 2; water change 1. "
+                       "High ≥ 4 · Medium 2–3 · Low 1.")
+    return th
+
+
+# ------------------------------------------------------------------ step 5
+def run_panel(ready: bool) -> tuple[bool, bool]:
+    with st.container(border=True):
+        step(5, "Run", "ready" if ready else "wait")
+        c1, c2 = st.columns([2, 1])
+        run = c1.button("▶ Run screening", type="primary", width="stretch", disabled=not ready, key=f"{P}run")
+        reset = c2.button("Reset", width="stretch", key=f"{P}reset")
+        if st.session_state.get(f"{P}has_results"):
+            st.caption("✓ Showing example results. The real analysis is connected in a later step.")
+        elif not ready:
+            st.caption("Complete the steps marked Needed.")
+    return run, reset

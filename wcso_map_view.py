@@ -1,0 +1,100 @@
+"""Map with drawing tools, pilot counties and (after a run) example objects."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import folium
+from folium.plugins import Draw
+from pyproj import Geod
+from shapely.geometry import shape
+from streamlit_folium import st_folium
+
+from wcso_config import PILOTS, PRIORITY_COLORS
+from wcso_mock_data import example_objects_geojson
+
+DATA = Path(__file__).resolve().parent
+_GEOD = Geod(ellps="WGS84")
+
+
+def load_pilot_counties() -> dict:
+    return json.loads((DATA / "pilot_counties.geojson").read_text(encoding="utf-8"))
+
+
+def drawn_area_km2(feature: dict) -> float:
+    geom = shape(feature["geometry"])
+    area, _ = _GEOD.geometry_area_perimeter(geom)
+    return abs(area) / 1e6
+
+
+def bbox_area_km2(w: float, s: float, e: float, n: float) -> float:
+    from shapely.geometry import box
+    area, _ = _GEOD.geometry_area_perimeter(box(w, s, e, n))
+    return abs(area) / 1e6
+
+
+def drawn_centroid(feature: dict) -> tuple[float, float]:
+    c = shape(feature["geometry"]).centroid
+    return c.y, c.x
+
+
+def build_map(center, zoom, show_results: bool, selected_pilot: str | None) -> folium.Map:
+    m = folium.Map(location=center, zoom_start=zoom, tiles=None, control_scale=True)
+    folium.TileLayer("OpenStreetMap", name="OpenStreetMap").add_to(m)
+    folium.TileLayer(
+        tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+        attr="Esri World Imagery", name="Esri imagery",
+    ).add_to(m)
+
+    def county_style(feat):
+        name = feat["properties"]["county"]
+        sel = name == selected_pilot
+        preview = feat["properties"]["status"] == "preview"
+        return {"color": "#1f5c45" if sel else "#4f6b5d", "weight": 3 if sel else 1.5,
+                "dashArray": "6 6" if preview else None, "fill": True,
+                "fillColor": "#1f5c45", "fillOpacity": 0.06 if sel else 0.02}
+
+    folium.GeoJson(
+        load_pilot_counties(), name="Pilot counties (domain boundary in a later step)",
+        style_function=county_style,
+        tooltip=folium.GeoJsonTooltip(fields=["county", "status"], aliases=["Pilot county", "Status"]),
+    ).add_to(m)
+
+    if show_results:
+        def obj_style(feat):
+            c = PRIORITY_COLORS.get(feat["properties"]["priority"], "#555")
+            return {"color": c, "weight": 2.5, "fillColor": c, "fillOpacity": 0.3}
+
+        folium.GeoJson(
+            example_objects_geojson(), name="Mire objects by priority (example)",
+            style_function=obj_style,
+            tooltip=folium.GeoJsonTooltip(
+                fields=["object", "priority", "flags", "dominant_type", "area_ha"],
+                aliases=["Object", "Priority", "Flags", "Dominant type", "Area (ha)"]),
+        ).add_to(m)
+
+    for label in ("CIR baseline (step 3)", "CIR recent (step 3)", "ΔNDVI (step 3)", "ΔNDMI (step 3)",
+                  "NMD2023 vegetation types (step 3)"):
+        folium.FeatureGroup(name=label, show=False).add_to(m)
+
+    Draw(
+        export=False,
+        draw_options={"polyline": False, "circle": False, "marker": False, "circlemarker": False,
+                      "polygon": {"allowIntersection": False, "shapeOptions": {"color": "#ffffff", "weight": 3,
+                                                                              "dashArray": "8 6"}},
+                      "rectangle": {"shapeOptions": {"color": "#ffffff", "weight": 3, "dashArray": "8 6"}}},
+        edit_options={"edit": True, "remove": True},
+    ).add_to(m)
+    folium.LayerControl(collapsed=True).add_to(m)
+    return m
+
+
+def render_map(center, zoom, show_results: bool, selected_pilot: str | None, key: str = "wcso_map"):
+    m = build_map(center, zoom, show_results, selected_pilot)
+    return st_folium(m, height=520, use_container_width=True, key=key,
+                     returned_objects=["all_drawings"])
+
+
+def pilot_view(pilot: str):
+    p = PILOTS[pilot]
+    return p["center"], p["zoom"]

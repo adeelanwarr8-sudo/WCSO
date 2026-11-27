@@ -1,0 +1,70 @@
+# Wetland Change Screening Observatory (WCSO)
+
+Streamlit app that screens open mires in Swedish pilot counties for change between two periods, and ranks them for
+follow-up by IR aerial-photo interpretation and fieldwork. Pilots: **Jönköping** and **Dalarna**, with
+**Norrbotten** as a north-zone preview, each limited to where Brockmann Geomatics mapped open-wetland vegetation
+types (NMD2023 v2.1).
+
+## Build status
+
+| Step | Content | Status |
+|---|---|---|
+| 1 | User interface: panels, map with drawing tools, results tabs with example data | **Done (this version)** |
+| 2 | Earth Engine sign-in; pilot domains and coverage check for drawn areas | Next |
+| 3 | Satellite indicators per object (Sentinel-2, Dynamic World, Sentinel-1, Hansen) | Planned |
+| 4 | Flags, scoring and ranked table from real results | Planned |
+| 5 | Change by vegetation type from NMD2023 | Planned |
+| 6 | Object time series, downloads from real results, deployment | Planned |
+
+All numbers in this version are **example data** and are labelled as such in the app.
+
+## Analysis design (fixed for version 1)
+
+- **Years:** one summer composite per year, **2019–2026** (8 summers). 2018 is left out (extreme drought summer).
+- **Change:** trend across all 8 summers (Sen's slope) **and** start (2019–2020) vs end (2025–2026); a flag needs both.
+- **Season:** same months every year; July–August recommended in all zones.
+- **Forest loss:** Hansen Global Forest Change, loss up to 2024.
+- **Study area:** 1–500 km² per run (to be confirmed by a timing test in step 2); up to 250 objects.
+- **Pilot domains:** Jönköping, Dalarna, Norrbotten (preview); chosen with the pilot buttons, not run as a whole.
+
+## Run locally
+
+```bash
+python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+The map loads Leaflet and its tiles from the internet, so it needs a network connection.
+
+Quick look at results: step 1 → **Pilot county**, step 2 → **Derive from NMD wetland**, then **▶ Run screening**.
+
+## Files (flat layout)
+
+```
+app.py                    page layout and flow
+wcso_config.py            pilot counties, season zones, thresholds, colours, vegetation classes
+wcso_panels.py            steps 1–5 (study area, mire objects, periods and season, thresholds, run)
+wcso_map_view.py          Folium map, drawing tools, drawn-area size
+wcso_results.py           KPI cards, run line and the five result tabs
+wcso_mock_data.py         example results (replaced step by step)
+wcso_styles.py            styling and small HTML blocks
+pilot_counties.geojson    Jönköping, Dalarna, Norrbotten outlines (WGS84, simplified)
+test_ui.py                smoke tests: pytest -q
+streamlit_config.toml     app theme; copy its content to .streamlit/config.toml (see below)
+requirements.txt, README.md, .gitignore
+```
+
+### App theme (one folder file)
+
+Streamlit reads its theme only from `.streamlit/config.toml`. On GitHub: **Add file → Create new file**, type
+`.streamlit/config.toml` as the name (the slash creates the folder), and paste the content of
+`streamlit_config.toml`. Without it the app still runs, with Streamlit's default colours.
+
+## Data sources
+
+- County boundaries: Statistics Sweden (SCB), *Digitala gränser*, CC0.
+- Planned: NMD2023 v2.1 (Naturvårdsverket, CC0), VMI (Naturvårdsverket), Copernicus Sentinel-1/2,
+  Google Dynamic World, Hansen Global Forest Change.
+
+Author: Adeel Anwar · Quantum Geomatics, Stockholm

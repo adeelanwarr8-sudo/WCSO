@@ -1,0 +1,7 @@
+streamlit>=1.46
+streamlit-folium>=0.22
+folium>=0.17
+pandas>=2.1
+altair>=5.2
+shapely>=2.0
+pyproj>=3.6
