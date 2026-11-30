@@ -176,7 +176,6 @@ def objects_panel(area_kind: str, nmd: dict | None = None) -> dict:
         if src == "Upload polygons":
             f = st.file_uploader("Mire polygons (GeoJSON, GeoPackage or zipped shapefile)",
                                  type=["geojson", "json", "gpkg", "zip"], key=f"{P}upload")
-            st.caption(f"Up to {MAX_UPLOAD_MB} MB per file.")
             st.selectbox("Coordinate system", ["Read from file (SWEREF 99 TM if missing)", "WGS84"], key=f"{P}crs")
             if f is not None and f.size > MAX_UPLOAD_MB * 1024 * 1024:
                 st.error(f"{f.name} is {f.size / 1024 / 1024:.0f} MB. The limit is {MAX_UPLOAD_MB} MB; "
@@ -199,8 +198,12 @@ def objects_panel(area_kind: str, nmd: dict | None = None) -> dict:
                 rows = sorted(nmd["by_code"].items(), key=lambda kv: -kv[1])
                 st.dataframe(
                     [{"Code": c, "NMD type": NMD_WETLAND_NAMES.get(c, (str(c), ""))[0],
-                      "Area (ha)": round(ha, 1), "Share": f"{ha / tot:.0%}"} for c, ha in rows],
-                    hide_index=True, width="stretch", height=min(36 * (len(rows) + 1) + 2, 260))
+                      "ha": round(ha), "%": round(100 * ha / tot)} for c, ha in rows],
+                    hide_index=True, width="stretch", height=min(35 * (len(rows) + 1) + 3, 250),
+                    column_config={"Code": st.column_config.NumberColumn(width=46, format="%d"),
+                                   "NMD type": st.column_config.TextColumn(width=170),
+                                   "ha": st.column_config.NumberColumn(width=58, format="%d"),
+                                   "%": st.column_config.NumberColumn(width=40, format="%d")})
                 st.caption("Live from Earth Engine: NMD2023 v2.1 open-wetland pixels in your study area.")
         c1, c2 = st.columns(2)
         min_ha = c1.number_input("Min. size (ha)", 0.5, 500.0, 5.0, 0.5, key=f"{P}minha")

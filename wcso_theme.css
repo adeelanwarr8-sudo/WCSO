@@ -160,8 +160,13 @@ span[data-baseweb="tag"] { background-color: var(--wcso-green) !important; }
   border: 1px dashed #9fb3a7 !important;
   border-radius: var(--wcso-radius) !important;
 }
-/* Hide Streamlit's default "Limit 200MB per file" line; the app shows its own 50 MB note */
-[data-testid="stFileUploaderDropzoneInstructions"] small { display: none !important; }
+/* Replace Streamlit's "200MB per file" line (set by the server) with the app's own 50 MB limit */
+[data-testid="stFileUploaderDropzoneInstructions"] small,
+[data-testid="stFileUploaderDropzoneInstructions"] span { display: none !important; }
+[data-testid="stFileUploaderDropzoneInstructions"] > div::after {
+  content: "Up to 50 MB per file · GeoJSON, GPKG or zipped shapefile";
+  font-size: 0.85rem; color: var(--wcso-muted);
+}
 
 /* ---------- Expanders ---------- */
 [data-testid="stExpander"] details {
@@ -281,3 +286,12 @@ iframe[title="streamlit_folium.st_folium"] {
   border-color: var(--wcso-green) !important;
   box-shadow: 0 0 0 3px var(--wcso-focus) !important;
 }
+
+/* Number input − / + buttons */
+[data-testid="stNumberInputStepDown"]:hover:not(:disabled),
+[data-testid="stNumberInputStepUp"]:hover:not(:disabled) {
+  background-color: var(--wcso-green) !important;
+  color: #fff !important;
+}
+[data-testid="stNumberInputStepDown"]:active,
+[data-testid="stNumberInputStepUp"]:active { background-color: var(--wcso-green-hover) !important; }
