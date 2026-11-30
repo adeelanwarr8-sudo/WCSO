@@ -1,10 +1,13 @@
-"""Left-column input panels (steps 1–5). Interface only: values are collected, not yet analysed."""
+"""Left-column input panels (steps 1–5)."""
 from __future__ import annotations
+
+import json
 
 import streamlit as st
 
 from wcso_config import (ANALYSIS_YEARS, DEFAULT_THRESHOLDS, DEMO_SITES, END_YEARS, HANSEN_LAST_YEAR, MAX_AOI_KM2, MAX_UPLOAD_MB,
-                         MIN_AOI_KM2, MIN_USABLE_YEARS, MONTHS, NATURA_EXAMPLES, PILOTS, SEASON_ZONES, START_YEARS)
+                         MIN_AOI_KM2, MIN_USABLE_YEARS, MONTHS, NATURA_EXAMPLES, NMD_WETLAND_ASSETS, NMD_WETLAND_NAMES,
+                         PILOTS, SEASON_ZONES, START_YEARS)
 from wcso_aoi import check_bbox, check_feature, describe
 from wcso_map_view import drawn_centroid
 from wcso_styles import step
@@ -38,6 +41,26 @@ def area_ready(res: dict) -> tuple[bool, str]:
     return size_check(res["clipped_km2"])
 
 
+def nmd_check(res: dict, size_ok: bool, ee_ok: bool) -> tuple[str, dict | None]:
+    """Live NMD2023 open-wetland count in the (clipped) study area. Returns (html line, result)."""
+    if not size_ok or res.get("status") not in ("inside", "clipped") or not res.get("clipped_geojson"):
+        return "", None
+    if not ee_ok:
+        return '<span style="color:#52615a">NMD wetland check: Earth Engine not connected</span>', None
+    from wcso_ee import wetland_in_area
+    with st.spinner("Counting NMD2023 open wetland in the study area…"):
+        nmd = wetland_in_area(res["county"], json.dumps(res["clipped_geojson"]["geometry"], sort_keys=True))
+    if "error" in nmd:
+        return f'<span style="color:#7a4b00">⚠ NMD wetland check failed: {nmd["error"]}</span>', nmd
+    ha = nmd["wetland_ha"]
+    if ha <= 0:
+        return ('<span style="color:#7a4b00;font-weight:600">⚠ No NMD2023 open wetland found. Either there is none '
+                'here, or the area lies outside the mapped extent (mostly the mountains).</span>'), nmd
+    share = ha / (res["clipped_km2"] * 100) if res["clipped_km2"] else 0
+    return (f'<span class="ok-text">✓ NMD2023 open wetland: {ha:,.0f} ha ({share:.1%} of the area)</span>'
+            f' <span style="color:#52615a">· {nmd["seconds"]:.1f} s</span>'), nmd
+
+
 def sync_pilot_from_bbox():
     """on_change for the box inputs: point the pilot pills at the county the box falls in."""
     ss = st.session_state
@@ -58,7 +81,7 @@ def zone_for_lat(lat: float) -> str:
 
 
 # ------------------------------------------------------------------ step 1
-def study_area_panel(drawings: list | None) -> dict:
+def study_area_panel(drawings: list | None, ee_ok: bool = False) -> dict:
     with st.container(border=True):
         header = st.empty()
         kind = st.segmented_control("Area type", AREA_OPTIONS, default="Draw on map", key=f"{P}area_kind",
@@ -81,7 +104,11 @@ def study_area_panel(drawings: list | None) -> dict:
                          f'Centre {lat:.2f}°N, {lon:.2f}°E', county_line(res)]
                 if size_status:
                     lines.append(size_status)
+                nmd_html, nmd = nmd_check(res, ok, ee_ok)
+                if nmd_html:
+                    lines.append(nmd_html)
                 st.markdown(f'<div class="infobox">{"<br>".join(lines)}</div>', unsafe_allow_html=True)
+                out["nmd"] = nmd
                 label = (f"Drawn area {res['clipped_km2']:,.1f} km²"
                          + (" (clipped)" if res["status"] == "clipped" else ""))
                 out.update(lat=lat, label=label, ready=ok, county_check=res, geometry=res["clipped_geojson"])
@@ -115,8 +142,11 @@ def study_area_panel(drawings: list | None) -> dict:
                 lines = [f'<b>Box: {res["drawn_km2"]:,.1f} km²</b>', county_line(res)]
                 if size_status:
                     lines.append(size_status)
+                nmd_html, nmd = nmd_check(res, ok, ee_ok)
+                if nmd_html:
+                    lines.append(nmd_html)
                 st.markdown(f'<div class="infobox">{"<br>".join(lines)}</div>', unsafe_allow_html=True)
-                out.update(county_check=res, geometry=res["clipped_geojson"])
+                out.update(county_check=res, geometry=res["clipped_geojson"], nmd=nmd)
                 if res["county"]:
                     out["pilot"] = res["county"]
             else:
@@ -136,7 +166,7 @@ def study_area_panel(drawings: list | None) -> dict:
 
 
 # ------------------------------------------------------------------ step 2
-def objects_panel(area_kind: str) -> dict:
+def objects_panel(area_kind: str, nmd: dict | None = None) -> dict:
     with st.container(border=True):
         header = st.empty()
         src = st.segmented_control("Object source", ["Upload polygons", "Earth Engine asset", "Derive from NMD wetland"],
@@ -164,6 +194,14 @@ def objects_panel(area_kind: str) -> dict:
                         'study area become the objects. Not an inventory; marked as derived.</div>',
                         unsafe_allow_html=True)
             ready = True
+            if nmd and nmd.get("by_code"):
+                tot = nmd["wetland_ha"]
+                rows = sorted(nmd["by_code"].items(), key=lambda kv: -kv[1])
+                st.dataframe(
+                    [{"Code": c, "NMD type": NMD_WETLAND_NAMES.get(c, (str(c), ""))[0],
+                      "Area (ha)": round(ha, 1), "Share": f"{ha / tot:.0%}"} for c, ha in rows],
+                    hide_index=True, width="stretch", height=min(36 * (len(rows) + 1) + 2, 260))
+                st.caption("Live from Earth Engine: NMD2023 v2.1 open-wetland pixels in your study area.")
         c1, c2 = st.columns(2)
         min_ha = c1.number_input("Min. size (ha)", 0.5, 500.0, 5.0, 0.5, key=f"{P}minha")
         max_n = int(c2.number_input("Max. objects", 10, 1000, 250, 10, key=f"{P}maxn"))
@@ -250,3 +288,29 @@ def run_panel(ready: bool) -> tuple[bool, bool]:
         elif not ready:
             st.caption("Complete the steps marked Needed.")
     return run, reset
+
+
+# ------------------------------------------------------------------ Earth Engine status
+def ee_status_panel(status: dict):
+    """Diagnostics for the Earth Engine sign-in (no secret values are shown)."""
+    label = "Earth Engine status: connected" if status["ok"] else "Earth Engine status: not connected"
+    with st.expander(label, expanded=not status["ok"] and bool(status.get("where"))):
+        if status["ok"]:
+            st.markdown(f"Service account `{status['email']}`  \nProject `{status['project']}` · "
+                        f"key read from secrets {status['where']}")
+            from wcso_ee import asset_access
+            for county, (ok, msg) in asset_access().items():
+                icon = "✓" if ok else "✗"
+                st.markdown(f"{icon} **{county}** wetland asset: {msg}  \n`{NMD_WETLAND_ASSETS[county]}`")
+            if not all(ok for ok, _ in asset_access().values()):
+                st.caption("A ✗ usually means the service account cannot read the asset: in the Code Editor, "
+                           "open the asset → Share → add the service-account email as a reader.")
+        else:
+            st.markdown(f"**Reason:** {status.get('reason', 'unknown')}")
+            if status.get("where"):
+                st.caption(f"Key found in secrets {status['where']}"
+                           + (f" for `{status['email']}`" if status.get("email") else "") + ".")
+            elif status.get("secret_names") is not None:
+                names = ", ".join(f"`{n}`" for n in status["secret_names"]) or "none"
+                st.caption(f"Secret names found: {names}. Expected a table such as [gcp_service_account] "
+                           "with type, project_id, private_key, client_email … (the fields of the JSON key).")

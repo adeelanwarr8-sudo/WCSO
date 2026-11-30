@@ -1,0 +1,142 @@
+"""Earth Engine connection and the first live query: NMD2023 open wetland inside the study area.
+
+Sign-in uses a service-account key kept in Streamlit secrets (never on GitHub). Accepted layouts:
+
+    [gcp_service_account]            # or [earthengine], [ee], [ee_service_account], [service_account]
+    type = "service_account"
+    project_id = "..."
+    private_key = "-----BEGIN PRIVATE KEY-----\\n..."
+    client_email = "...@....iam.gserviceaccount.com"
+    ...
+
+or the same keys at the top level, or the whole key file pasted as one JSON string under
+EE_SERVICE_ACCOUNT_JSON / EE_KEY / GOOGLE_APPLICATION_CREDENTIALS_JSON / service_account_json.
+Optional: EE_PROJECT = "ee-adeelanwarr8" (the Cloud project used for Earth Engine requests).
+"""
+from __future__ import annotations
+
+import json
+import time
+
+import streamlit as st
+
+from wcso_config import EE_PROJECT, NMD_CRS, NMD_SCALE, NMD_WETLAND_ASSETS
+
+TABLE_KEYS = ("gcp_service_account", "earthengine", "ee", "ee_service_account", "service_account",
+              "google_service_account", "gee", "GEE")
+JSON_KEYS = ("EE_SERVICE_ACCOUNT_JSON", "EE_KEY", "EE_KEY_JSON", "GOOGLE_APPLICATION_CREDENTIALS_JSON",
+             "service_account_json", "ee_key", "gee_key", "GEE_KEY", "SERVICE_ACCOUNT_JSON")
+
+
+def _secrets() -> dict:
+    try:
+        return {k: st.secrets[k] for k in st.secrets.keys()}
+    except Exception:          # no secrets file at all (local run, tests)
+        return {}
+
+
+def _find_key(sec: dict) -> tuple[dict | None, str]:
+    """Return (service-account key dict, where it was found)."""
+    def is_key(d):
+        return isinstance(d, dict) or hasattr(d, "keys")
+
+    for name in TABLE_KEYS:
+        if name in sec and is_key(sec[name]):
+            d = dict(sec[name])
+            if "private_key" in d and "client_email" in d:
+                return d, f"[{name}]"
+            for v in d.values():                      # nested: [earthengine] key_json = "..."
+                if isinstance(v, str) and v.strip().startswith("{"):
+                    try:
+                        k = json.loads(v)
+                        if "private_key" in k:
+                            return k, f"[{name}] JSON string"
+                    except ValueError:
+                        pass
+    for name in JSON_KEYS:
+        if isinstance(sec.get(name), str):
+            try:
+                k = json.loads(sec[name])
+                if "private_key" in k:
+                    return k, name
+            except ValueError:
+                pass
+    if "private_key" in sec and "client_email" in sec:
+        return {k: v for k, v in sec.items() if not is_key(v)}, "top level"
+    for name, v in sec.items():                        # any other table that looks like a key
+        if is_key(v):
+            d = dict(v)
+            if "private_key" in d and "client_email" in d:
+                return d, f"[{name}]"
+    return None, ""
+
+
+def _project(sec: dict, key: dict) -> str:
+    for name in ("EE_PROJECT", "ee_project", "GEE_PROJECT", "project"):
+        if isinstance(sec.get(name), str) and sec[name].strip():
+            return sec[name].strip()
+    for t in TABLE_KEYS:
+        if t in sec and hasattr(sec[t], "keys") and isinstance(dict(sec[t]).get("ee_project"), str):
+            return dict(sec[t])["ee_project"]
+    return EE_PROJECT or key.get("project_id")
+
+
+@st.cache_resource(show_spinner="Connecting to Earth Engine…")
+def connect() -> dict:
+    """Sign in once per app process. Returns a status dict; never raises."""
+    sec = _secrets()
+    key, where = _find_key(sec)
+    if not key:
+        return {"ok": False, "reason": "No service-account key found in Streamlit secrets.", "where": "",
+                "secret_names": sorted(sec.keys())}
+    try:
+        import ee
+        key = dict(key)
+        key["private_key"] = key["private_key"].replace("\\n", "\n")
+        creds = ee.ServiceAccountCredentials(key["client_email"], key_data=json.dumps(key))
+        project = _project(sec, key)
+        ee.Initialize(credentials=creds, project=project)
+        ee.Number(1).getInfo()                         # proves the connection works
+        return {"ok": True, "email": key["client_email"], "project": project, "where": where}
+    except Exception as exc:                           # report, don't crash the page
+        return {"ok": False, "reason": f"{type(exc).__name__}: {exc}"[:400], "where": where,
+                "email": key.get("client_email", "")}
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def asset_access() -> dict:
+    """{county: (ok, message)} for the three NMD wetland assets."""
+    import ee
+    out = {}
+    for county, aid in NMD_WETLAND_ASSETS.items():
+        try:
+            info = ee.data.getAsset(aid)
+            img = ee.Image(aid)
+            bands = img.bandNames().getInfo()
+            out[county] = (True, f"{info.get('type', 'IMAGE').lower()} · band {bands[0] if bands else '?'}")
+        except Exception as exc:
+            out[county] = (False, f"{type(exc).__name__}: {exc}"[:200])
+    return out
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=200)
+def wetland_in_area(county: str, geojson_geometry: str) -> dict:
+    """Open-wetland pixels (NMD2023) by code inside the study area.
+
+    geojson_geometry: the clipped study area as a GeoJSON geometry string (WGS84); a string so it caches.
+    Returns {"by_code": {code: hectares}, "wetland_ha": .., "seconds": ..} or {"error": ..}.
+    """
+    import ee
+    t0 = time.time()
+    try:
+        geom = ee.Geometry(json.loads(geojson_geometry), proj="EPSG:4326", geodesic=False)
+        img = ee.Image(NMD_WETLAND_ASSETS[county]).select(0).rename("code")
+        img = img.updateMask(img.gte(200).And(img.lte(228)))
+        hist = img.reduceRegion(reducer=ee.Reducer.frequencyHistogram(), geometry=geom, crs=NMD_CRS,
+                                scale=NMD_SCALE, maxPixels=1e9, tileScale=2).get("code").getInfo() or {}
+        px_ha = NMD_SCALE * NMD_SCALE / 1e4
+        by_code = {int(float(k)): v * px_ha for k, v in hist.items()}
+        return {"by_code": dict(sorted(by_code.items())), "wetland_ha": sum(by_code.values()),
+                "seconds": time.time() - t0}
+    except Exception as exc:
+        return {"error": f"{type(exc).__name__}: {exc}"[:300], "seconds": time.time() - t0}

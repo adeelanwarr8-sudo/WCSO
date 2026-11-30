@@ -53,6 +53,28 @@ Every drawn polygon or bounding box is overlaid on the pilot counties (in SWEREF
 The 1–500 km² size limit applies to the clipped area. The SCB county outlines are generalised
 (about 135–260 vertices per county), so near a border the check is approximate, which is fine for screening.
 
+## Earth Engine (step 2b)
+
+The app signs in with a service-account key kept in **Streamlit secrets** (Manage app → Settings → Secrets),
+never in the repository. The usual layout:
+
+```toml
+[gcp_service_account]
+type = "service_account"
+project_id = "..."
+private_key_id = "..."
+private_key = "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----\n"
+client_email = "...@....iam.gserviceaccount.com"
+client_id = "..."
+token_uri = "https://oauth2.googleapis.com/token"
+```
+
+Other table names, or the whole key file pasted as one JSON string, are also recognised (see `wcso_ee.py`).
+Optional: `EE_PROJECT = "ee-adeelanwarr8"`. The **Earth Engine status** panel under step 5 shows whether the
+sign-in worked and whether the three NMD wetland assets can be read.
+
+Live so far: the NMD2023 open-wetland area (by code) inside the study area. Results tabs are still example data.
+
 ## Files (flat layout)
 
 ```
@@ -61,6 +83,7 @@ wcso_config.py            pilot counties, season zones, thresholds, colours, veg
 wcso_panels.py            steps 1–5 (study area, mire objects, periods and season, thresholds, run)
 wcso_map_view.py          Folium map, drawing tools, drawn and clipped study area
 wcso_aoi.py               study-area check: inside / clipped / outside the pilot counties
+wcso_ee.py                Earth Engine sign-in from secrets, asset check, NMD wetland count
 wcso_results.py           KPI cards, run line and the five result tabs
 wcso_mock_data.py         example results (replaced step by step)
 wcso_styles.py            styling and small HTML blocks

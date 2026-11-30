@@ -152,3 +152,51 @@ def test_bounding_box_in_dalarna_switches_pilot():
     assert not at.exception, at.exception
     assert at.session_state["wcso_pilot"] == "Dalarna"
     assert any("Inside Dalarna" in m.value for m in at.markdown)
+
+
+# ------------------------------------------------------------------ step 2b: Earth Engine (stand-in, no network)
+def test_service_account_key_is_found_in_common_secret_layouts():
+    import json
+    from wcso_ee import _find_key
+    key = {"type": "service_account", "project_id": "p", "private_key": "-----BEGIN PRIVATE KEY-----\\nX",
+           "client_email": "a@p.iam.gserviceaccount.com"}
+    assert _find_key({"gcp_service_account": key})[1] == "[gcp_service_account]"
+    assert _find_key({"my_table": key})[1] == "[my_table]"
+    assert _find_key(dict(key))[1] == "top level"
+    assert _find_key({"EE_KEY": json.dumps(key)})[1] == "EE_KEY"
+    assert _find_key({"earthengine": {"key_json": json.dumps(key)}})[0]["client_email"] == key["client_email"]
+    assert _find_key({"other": "x"})[0] is None
+
+
+def test_connected_app_counts_nmd_wetland(monkeypatch):
+    import wcso_ee
+    monkeypatch.setattr(wcso_ee, "connect", lambda: {"ok": True, "email": "sa@x", "project": "p", "where": "[t]"})
+    monkeypatch.setattr(wcso_ee, "asset_access", lambda: {c: (True, "image · band b1") for c in
+                                                          ("Jönköping", "Dalarna", "Norrbotten")})
+    monkeypatch.setattr(wcso_ee, "wetland_in_area",
+                        lambda county, g: {"by_code": {200: 10.0, 213: 300.0, 216: 90.0}, "wetland_ha": 400.0,
+                                           "seconds": 0.8})
+    at = _new()
+    at.session_state["wcso_map"] = {"all_drawings": [_rect(13.90, 57.25, 14.00, 57.33)]}   # ~54 km², Store Mosse
+    at.run()
+    assert not at.exception, at.exception
+    assert any("NMD2023 open wetland: 400 ha" in m.value for m in at.markdown)
+    assert any("Earth Engine connected" in m.value for m in at.markdown)
+    at.segmented_control(key="wcso_obj_src").set_value("Derive from NMD wetland").run()
+    assert len(at.dataframe) >= 1
+
+
+def test_no_wetland_found_warns(monkeypatch):
+    import wcso_ee
+    monkeypatch.setattr(wcso_ee, "connect", lambda: {"ok": True, "email": "sa@x", "project": "p", "where": "[t]"})
+    monkeypatch.setattr(wcso_ee, "asset_access", lambda: {})
+    monkeypatch.setattr(wcso_ee, "wetland_in_area", lambda c, g: {"by_code": {}, "wetland_ha": 0, "seconds": 0.5})
+    at = _new()
+    at.session_state["wcso_map"] = {"all_drawings": [_rect(14.4, 61.05, 14.6, 61.15)]}
+    at.run()
+    assert any("No NMD2023 open wetland found" in m.value for m in at.markdown)
+
+
+def test_without_secrets_app_says_not_connected():
+    at = _new()
+    assert any("not connected yet" in m.value for m in at.markdown)

@@ -7,6 +7,7 @@ Run:  streamlit run app.py
 """
 import streamlit as st
 
+import wcso_ee
 import wcso_panels as panels
 import wcso_results as results
 from wcso_aoi import check_feature
@@ -17,7 +18,8 @@ from wcso_styles import header, inject_css, priority_legend
 
 st.set_page_config(page_title=APP_TITLE, page_icon="🌿", layout="wide")
 inject_css()
-header(ee_status="off")
+EE = wcso_ee.connect()
+header(ee_status="ok" if EE["ok"] else ("error" if EE.get("where") else "off"))
 
 P = panels.P
 MAP_KEY = "wcso_map"
@@ -46,12 +48,13 @@ drawings = [aoi] if aoi else []
 left, right = st.columns([1, 2.3], gap="large")
 
 with left:
-    area = panels.study_area_panel(drawings)
-    objects = panels.objects_panel(area["kind"])
+    area = panels.study_area_panel(drawings, ee_ok=EE["ok"])
+    objects = panels.objects_panel(area["kind"], area.get("nmd"))
     periods = panels.periods_panel(area["lat"])
     thresholds = panels.thresholds_panel()
     ready = area["ready"] and objects["ready"] and periods["ready"]
     run, reset = panels.run_panel(ready)
+    panels.ee_status_panel(EE)
 
 if reset:
     st.session_state[f"{P}do_reset"] = True

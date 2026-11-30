@@ -63,13 +63,14 @@ def inject_css():
 
 def header(ee_status: str = "off"):
     pill = {"ok": ('pill-ok', 'Earth Engine connected'),
-            "off": ('pill-off', 'Earth Engine: not connected yet')}[ee_status]
+            "off": ('pill-off', 'Earth Engine: not connected yet'),
+            "error": ('pill-wait', 'Earth Engine: sign-in failed')}[ee_status]
     st.markdown(
         f"""<div class="wcso-header">
         <div><div class="wcso-title">Wetland Change Screening Observatory</div>
         <div class="wcso-sub">Satellite screening of open mires for follow-up by IR aerial-photo interpretation
         and fieldwork · pilot counties in Sweden</div></div>
-        <div><span class="pill {pill[0]}">{pill[1]}</span><span class="pill pill-wait">UI preview · example data</span></div>
+        <div><span class="pill {pill[0]}">{pill[1]}</span><span class="pill pill-wait">Results: example data</span></div>
         </div>""",
         unsafe_allow_html=True,
     )

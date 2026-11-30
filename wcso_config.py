@@ -90,3 +90,18 @@ START_YEARS = (2019, 2020)
 END_YEARS = (2025, 2026)
 HANSEN_LAST_YEAR = 2024   # latest Global Forest Change release (v1.12)
 MIN_USABLE_YEARS = 5      # of 8 summers; fewer = "Check data"
+
+# ------------------------------------------------------------------ Earth Engine (step 2b)
+EE_PROJECT = "ee-adeelanwarr8"   # can be overridden by EE_PROJECT in Streamlit secrets
+NMD_WETLAND_ASSETS = {           # NMD2023 v2.1 open-wetland pixels per pilot county (10 m, EPSG:3006)
+    "Jönköping": "projects/ee-adeelanwarr8/assets/wcso_nmd2023_wetland_jonkoping",
+    "Dalarna": "projects/ee-adeelanwarr8/assets/wcso_nmd2023_wetland_dalarna",
+    "Norrbotten": "projects/ee-adeelanwarr8/assets/wcso_nmd2023_wetland_norrbotten",
+}
+NMD_CRS = "EPSG:3006"
+NMD_SCALE = 10
+# Open-wetland codes in NMD2023 v2.1: 200 no vegetation type; 211–218 on mire; 221–228 not on mire
+NMD_WETLAND_NAMES = {200: ("Öppen våtmark, ingen vegetationstyp", "Open wetland, no vegetation type")}
+for _c, (_sv, _en) in VEG_CLASSES.items():
+    NMD_WETLAND_NAMES[_c] = (_sv, _en)
+    NMD_WETLAND_NAMES[_c + 10] = (_sv + " (ej på myr)", _en + " type, not on mire")
