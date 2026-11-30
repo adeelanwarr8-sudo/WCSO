@@ -142,6 +142,19 @@ def wetland_in_area(county: str, geojson_geometry: str) -> dict:
         return {"error": f"{type(exc).__name__}: {exc}"[:300], "seconds": time.time() - t0}
 
 
+def _features(info) -> list:
+    """Features from a getInfo() result, whatever wrapper it comes in."""
+    if isinstance(info, list):
+        return info
+    if isinstance(info, dict):
+        if isinstance(info.get("features"), list):
+            return info["features"]
+        for k in ("value", "fc", "collection"):
+            if k in info:
+                return _features(info[k])
+    raise ValueError(f"Unexpected Earth Engine result: {str(info)[:200]}")
+
+
 @st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=100)
 def derive_objects(county: str, geojson_geometry: str, min_ha: float, max_n: int) -> dict:
     """Mire objects = connected NMD2023 open-wetland patches inside the study area.
@@ -169,15 +182,17 @@ def derive_objects(county: str, geojson_geometry: str, min_ha: float, max_n: int
         top = big.limit(int(max_n)).map(
             lambda f: ee.Feature(f.geometry(1).simplify(5).transform("EPSG:4326", 1),
                                  {"area_ha": f.get("area_ha"), "code": f.get("mode")}))
-        out = ee.Dictionary({"n": big.size(), "fc": top}).getInfo()
+        fc_info = top.getInfo()                          # a FeatureCollection's getInfo is standard GeoJSON
+        raw = _features(fc_info)
+        n_found = len(raw) if len(raw) < int(max_n) else int(big.size().getInfo())
         feats = []
-        for i, f in enumerate(out["fc"]["features"], start=1):
+        for i, f in enumerate(raw, start=1):
             p = f.get("properties", {})
             c = int(p["code"]) if p.get("code") is not None else None
             feats.append({"type": "Feature", "geometry": f["geometry"],
                           "properties": {"object": i, "area_ha": round(float(p.get("area_ha") or 0), 1), "code": c,
                                          "type": NMD_WETLAND_NAMES.get(c, (str(c), ""))[0]}})
-        return {"geojson": {"type": "FeatureCollection", "features": feats}, "n_found": int(out["n"]),
+        return {"geojson": {"type": "FeatureCollection", "features": feats}, "n_found": n_found,
                 "seconds": time.time() - t0, "min_m2": min_m2}
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"[:400], "seconds": time.time() - t0}
