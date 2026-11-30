@@ -102,3 +102,53 @@ def test_drawn_area_is_kept_after_map_rerender_and_can_be_cleared():
     [b for b in at.button if b.label == "Clear drawn area"][0].click().run()
     assert not at.exception, at.exception
     assert not any("Drawn area:" in m.value for m in at.markdown)
+
+
+# ------------------------------------------------------------------ step 2a: pilot-county check
+def _rect(w, s, e, n):
+    return {"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [[
+        [w, s], [e, s], [e, n], [w, n], [w, s]]]}}
+
+
+def test_county_check_inside_clipped_outside_too_small():
+    from wcso_aoi import check_bbox
+    assert check_bbox(13.85, 57.23, 14.05, 57.35)["status"] == "inside"            # Store Mosse, Jönköping
+    r = check_bbox(16.0, 60.95, 16.3, 61.05)                                          # across Dalarna's east border
+    assert r["status"] == "clipped" and r["county"] == "Dalarna"
+    assert 0 < r["clipped_km2"] < r["drawn_km2"]
+    assert check_bbox(17.9, 59.25, 18.1, 59.35)["status"] == "outside"              # Stockholm
+    assert check_bbox(16.142, 60.999, 16.6, 61.0)["status"] == "too_small"          # sliver touching the border
+    n = check_bbox(20.1, 67.8, 20.3, 67.9)
+    assert n["county"] == "Norrbotten" and n["county_status"] == "preview"
+
+
+def test_drawing_in_dalarna_switches_pilot_and_clips():
+    at = _new()
+    at.session_state["wcso_map"] = {"all_drawings": [_rect(16.0, 60.95, 16.3, 61.05)]}
+    at.run()
+    assert not at.exception, at.exception
+    assert at.session_state["wcso_pilot"] == "Dalarna"
+    assert any("Clipped to Dalarna" in m.value for m in at.markdown)
+    at.segmented_control(key="wcso_obj_src").set_value("Derive from NMD wetland").run()
+    assert not [b for b in at.button if b.label.startswith("▶")][0].disabled
+
+
+def test_drawing_outside_pilot_counties_blocks_run():
+    at = _new()
+    at.session_state["wcso_map"] = {"all_drawings": [_rect(17.9, 59.25, 18.1, 59.35)]}   # Stockholm
+    at.run()
+    at.segmented_control(key="wcso_obj_src").set_value("Derive from NMD wetland").run()
+    assert any("Outside the pilot counties" in m.value for m in at.markdown)
+    assert [b for b in at.button if b.label.startswith("▶")][0].disabled
+
+
+def test_bounding_box_in_dalarna_switches_pilot():
+    at = _new()
+    at.segmented_control(key="wcso_area_kind").set_value("Bounding box").run()
+    at.number_input(key="wcso_w").set_value(14.4).run()
+    at.number_input(key="wcso_e").set_value(14.6).run()
+    at.number_input(key="wcso_s").set_value(61.05).run()
+    at.number_input(key="wcso_n").set_value(61.15).run()
+    assert not at.exception, at.exception
+    assert at.session_state["wcso_pilot"] == "Dalarna"
+    assert any("Inside Dalarna" in m.value for m in at.markdown)

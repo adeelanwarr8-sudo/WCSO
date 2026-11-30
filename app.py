@@ -1,7 +1,7 @@
 """Wetland Change Screening Observatory (WCSO) · Streamlit interface.
 
-Step 1 of the build: the user interface only. Panels collect inputs, the map captures a drawn study area,
-and "Run screening" shows clearly labelled example results. Earth Engine analysis is added step by step.
+Step 1: the user interface. Step 2a: the study area is checked against the pilot counties and clipped to them.
+"Run screening" still shows clearly labelled example results; Earth Engine analysis is added step by step.
 
 Run:  streamlit run app.py
 """
@@ -9,6 +9,7 @@ import streamlit as st
 
 import wcso_panels as panels
 import wcso_results as results
+from wcso_aoi import check_feature
 from wcso_config import APP_TITLE, DEMO_SITES, PILOTS
 from wcso_map_view import render_map
 from wcso_mock_data import ranked_objects
@@ -35,6 +36,10 @@ new_drawings = [d for d in (map_state.get("all_drawings") or [])
                 if d.get("geometry", {}).get("type") in ("Polygon", "MultiPolygon")]
 if new_drawings and new_drawings[-1] != st.session_state.get(f"{P}aoi"):
     st.session_state[f"{P}aoi"] = new_drawings[-1]
+    # Point the pilot pills at the county the new drawing falls in (before the pills are created)
+    county = check_feature(new_drawings[-1])["county"]
+    if county:
+        st.session_state[f"{P}pilot"] = panels.PILOT_LABELS[county]
 aoi = st.session_state.get(f"{P}aoi")
 drawings = [aoi] if aoi else []
 
@@ -78,11 +83,14 @@ with right:
 
     mc, lc = st.columns([5, 1])
     with mc:
+        drawn_mode = area["kind"] == "Draw on map"
+        clipped = area.get("geometry") if area.get("county_check", {}).get("status") == "clipped" else None
         render_map(center, zoom, show_results=has_results, selected_pilot=area["pilot"],
-                   aoi=aoi if area["kind"] == "Draw on map" else None, key=MAP_KEY)
+                   aoi=aoi if drawn_mode else None, aoi_clipped=clipped if drawn_mode else None, key=MAP_KEY)
     with lc:
         priority_legend()
-        st.caption("Dashed white line: your drawn study area. Dashed green outline: Norrbotten preview.")
+        st.caption("Dashed white line: your drawn area. Solid white: the part kept inside the pilot county. "
+                   "Dashed green outline: Norrbotten preview.")
 
     if has_results:
         results.tabs(df)

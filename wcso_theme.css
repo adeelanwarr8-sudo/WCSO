@@ -272,3 +272,12 @@ iframe[title="streamlit_folium.st_folium"] {
 }
 [data-testid="stSliderThumbValue"],
 [data-testid="stSliderThumbValue"] * { color: var(--wcso-green) !important; }
+
+/* Number and text inputs: focused border */
+[data-testid="stNumberInputContainer"]:focus-within,
+[data-testid="stTextInputRootElement"]:focus-within,
+[data-testid="stTextAreaRootElement"]:focus-within,
+[data-testid="stDateInput"] div:focus-within {
+  border-color: var(--wcso-green) !important;
+  box-shadow: 0 0 0 3px var(--wcso-focus) !important;
+}

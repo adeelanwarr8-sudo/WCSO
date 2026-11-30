@@ -5,7 +5,8 @@ import streamlit as st
 
 from wcso_config import (ANALYSIS_YEARS, DEFAULT_THRESHOLDS, DEMO_SITES, END_YEARS, HANSEN_LAST_YEAR, MAX_AOI_KM2, MAX_UPLOAD_MB,
                          MIN_AOI_KM2, MIN_USABLE_YEARS, MONTHS, NATURA_EXAMPLES, PILOTS, SEASON_ZONES, START_YEARS)
-from wcso_map_view import bbox_area_km2, drawn_area_km2, drawn_centroid
+from wcso_aoi import check_bbox, check_feature, describe
+from wcso_map_view import drawn_centroid
 from wcso_styles import step
 
 P = "wcso_"
@@ -22,6 +23,32 @@ def size_check(area_km2: float) -> tuple[bool, str]:
     return True, f'<span class="ok-text">✓ Within the {MIN_AOI_KM2}–{MAX_AOI_KM2} km² size range</span>'
 
 
+_MSG_COLOR = {"ok": "#1f6b3f", "warn": "#7a4b00", "bad": "#b03a2e"}
+
+
+def county_line(res: dict) -> str:
+    css, msg = describe(res)
+    return f'<span style="color:{_MSG_COLOR[css]};font-weight:600">{msg}</span>'
+
+
+def area_ready(res: dict) -> tuple[bool, str]:
+    """County check first, then the size rule on the part that will be analysed."""
+    if res["status"] in ("outside", "too_small"):
+        return False, ""
+    return size_check(res["clipped_km2"])
+
+
+def sync_pilot_from_bbox():
+    """on_change for the box inputs: point the pilot pills at the county the box falls in."""
+    ss = st.session_state
+    try:
+        res = check_bbox(ss[f"{P}w"], ss[f"{P}s"], ss[f"{P}e"], ss[f"{P}n"])
+    except Exception:
+        return
+    if res["county"]:
+        ss[f"{P}pilot"] = PILOT_LABELS[res["county"]]
+
+
 def zone_for_lat(lat: float) -> str:
     if lat < 60:
         return "south"
@@ -36,7 +63,8 @@ def study_area_panel(drawings: list | None) -> dict:
         header = st.empty()
         kind = st.segmented_control("Area type", AREA_OPTIONS, default="Draw on map", key=f"{P}area_kind",
                                     label_visibility="collapsed") or "Draw on map"
-        pilot_label = st.pills("Pilot domain", list(PILOT_LABELS.values()), default="Jönköping",
+        pilot_label = st.pills("Pilot domain", list(PILOT_LABELS.values()),
+                               default=None if f"{P}pilot" in st.session_state else "Jönköping",
                                key=f"{P}pilot") or "Jönköping"
         pilot = next(k for k, v in PILOT_LABELS.items() if v == pilot_label)
         p = PILOTS[pilot]
@@ -45,23 +73,28 @@ def study_area_panel(drawings: list | None) -> dict:
         if kind == "Draw on map":
             if drawings:
                 feat = drawings[-1]
-                area = drawn_area_km2(feat)
+                res = check_feature(feat)
                 lat, lon = drawn_centroid(feat)
                 gtype = feat["geometry"]["type"].lower()
-                ok, status = size_check(area)
-                st.markdown(
-                    f'<div class="infobox"><b>Drawn area: {area:,.1f} km² · {gtype}</b><br>'
-                    f'Centre {lat:.2f}°N, {lon:.2f}°E<br>{status}<br>'
-                    '<span style="color:#7a4b00">Coverage check against the pilot domain comes in step 2</span></div>',
-                    unsafe_allow_html=True)
-                out.update(lat=lat, label=f"Drawn area {area:,.1f} km²", ready=ok)
+                ok, size_status = area_ready(res)
+                lines = [f'<b>Drawn area: {res["drawn_km2"]:,.1f} km² · {gtype}</b>',
+                         f'Centre {lat:.2f}°N, {lon:.2f}°E', county_line(res)]
+                if size_status:
+                    lines.append(size_status)
+                st.markdown(f'<div class="infobox">{"<br>".join(lines)}</div>', unsafe_allow_html=True)
+                label = (f"Drawn area {res['clipped_km2']:,.1f} km²"
+                         + (" (clipped)" if res["status"] == "clipped" else ""))
+                out.update(lat=lat, label=label, ready=ok, county_check=res, geometry=res["clipped_geojson"])
+                if res["county"]:
+                    out["pilot"] = res["county"]
                 if st.button("Clear drawn area", key=f"{P}clear_aoi"):
                     st.session_state.pop(f"{P}aoi", None)
                     st.session_state.pop("wcso_map", None)
                     st.rerun()
             else:
                 st.markdown('<div class="infobox">Use the <b>polygon</b> or <b>rectangle</b> tool on the map '
-                            f'to draw inside the {pilot} pilot domain. Size {MIN_AOI_KM2}–{MAX_AOI_KM2} km².</div>', unsafe_allow_html=True)
+                            f'to draw inside a pilot county (Jönköping, Dalarna or Norrbotten). Parts outside the county are '
+                            f'clipped off. Size {MIN_AOI_KM2}–{MAX_AOI_KM2} km².</div>', unsafe_allow_html=True)
                 out["ready"] = False
         elif kind == "Natura 2000 site":
             q = st.text_input("Filter site names", key=f"{P}n2k_q", placeholder="e.g. mosse")
@@ -72,13 +105,20 @@ def study_area_panel(drawings: list | None) -> dict:
             out["label"] = site
         elif kind == "Bounding box":
             c1, c2 = st.columns(2)
-            w = c1.number_input("West (lon)", value=13.85, format="%.4f", key=f"{P}w")
-            e = c2.number_input("East (lon)", value=14.05, format="%.4f", key=f"{P}e")
-            s = c1.number_input("South (lat)", value=57.23, format="%.4f", key=f"{P}s")
-            n = c2.number_input("North (lat)", value=57.35, format="%.4f", key=f"{P}n")
+            w = c1.number_input("West (lon)", value=13.85, format="%.4f", key=f"{P}w", on_change=sync_pilot_from_bbox)
+            e = c2.number_input("East (lon)", value=14.05, format="%.4f", key=f"{P}e", on_change=sync_pilot_from_bbox)
+            s = c1.number_input("South (lat)", value=57.23, format="%.4f", key=f"{P}s", on_change=sync_pilot_from_bbox)
+            n = c2.number_input("North (lat)", value=57.35, format="%.4f", key=f"{P}n", on_change=sync_pilot_from_bbox)
             if e > w and n > s:
-                ok, status = size_check(bbox_area_km2(w, s, e, n))
-                st.markdown(f'<div class="infobox">{status}</div>', unsafe_allow_html=True)
+                res = check_bbox(w, s, e, n)
+                ok, size_status = area_ready(res)
+                lines = [f'<b>Box: {res["drawn_km2"]:,.1f} km²</b>', county_line(res)]
+                if size_status:
+                    lines.append(size_status)
+                st.markdown(f'<div class="infobox">{"<br>".join(lines)}</div>', unsafe_allow_html=True)
+                out.update(county_check=res, geometry=res["clipped_geojson"])
+                if res["county"]:
+                    out["pilot"] = res["county"]
             else:
                 ok = False
                 st.error("East must be greater than west, and north greater than south.")

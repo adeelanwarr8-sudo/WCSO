@@ -37,7 +37,21 @@ streamlit run app.py
 
 The map loads Leaflet and its tiles from the internet, so it needs a network connection.
 
-Quick look at results: step 1 → **Pilot county**, step 2 → **Derive from NMD wetland**, then **▶ Run screening**.
+Quick look at results: step 1 → **Demo site**, step 2 → **Derive from NMD wetland**, then **▶ Run screening**.
+
+## Study-area check (step 2a)
+
+Every drawn polygon or bounding box is overlaid on the pilot counties (in SWEREF 99 TM) before a run:
+
+| Study area | Result |
+|---|---|
+| Fully inside a pilot county | accepted; the pilot pills switch to that county |
+| Partly inside | clipped to the county with the largest share; the kept part is shown solid white on the map |
+| Less than 1 km² left after clipping | refused |
+| Outside Jönköping, Dalarna and Norrbotten | refused |
+
+The 1–500 km² size limit applies to the clipped area. The SCB county outlines are generalised
+(about 135–260 vertices per county), so near a border the check is approximate, which is fine for screening.
 
 ## Files (flat layout)
 
@@ -45,11 +59,12 @@ Quick look at results: step 1 → **Pilot county**, step 2 → **Derive from NMD
 app.py                    page layout and flow
 wcso_config.py            pilot counties, season zones, thresholds, colours, vegetation classes
 wcso_panels.py            steps 1–5 (study area, mire objects, periods and season, thresholds, run)
-wcso_map_view.py          Folium map, drawing tools, drawn-area size
+wcso_map_view.py          Folium map, drawing tools, drawn and clipped study area
+wcso_aoi.py               study-area check: inside / clipped / outside the pilot counties
 wcso_results.py           KPI cards, run line and the five result tabs
 wcso_mock_data.py         example results (replaced step by step)
 wcso_styles.py            styling and small HTML blocks
-pilot_counties.geojson    Jönköping, Dalarna, Norrbotten outlines (WGS84, simplified)
+pilot_counties.geojson    Jönköping, Dalarna, Norrbotten outlines (SCB Digitala gränser, CC0, WGS84)
 test_ui.py                smoke tests: pytest -q
 wcso_theme.css            app theme (green buttons, pills, tabs, slider, checkbox), loaded by wcso_styles.py
 streamlit_config.toml     optional; same colours as Streamlit settings (see below)

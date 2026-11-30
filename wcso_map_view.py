@@ -38,7 +38,8 @@ def drawn_centroid(feature: dict) -> tuple[float, float]:
     return c.y, c.x
 
 
-def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi: dict | None = None) -> folium.Map:
+def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi: dict | None = None,
+              aoi_clipped: dict | None = None) -> folium.Map:
     m = folium.Map(location=center, zoom_start=zoom, tiles=None, control_scale=True)
     # Base layers: only one is shown at a time (imagery first, it suits mires best)
     folium.TileLayer(
@@ -56,7 +57,7 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
                 "fillColor": "#1f5c45", "fillOpacity": 0.06 if sel else 0.02}
 
     folium.GeoJson(
-        load_pilot_counties(), name="Pilot counties (domain boundary in a later step)",
+        load_pilot_counties(), name="Pilot counties (SCB)",
         style_function=county_style,
         tooltip=folium.GeoJsonTooltip(fields=["county", "status"], aliases=["Pilot county", "Status"]),
     ).add_to(m)
@@ -80,6 +81,12 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
             style_function=lambda f: {"color": "#ffffff", "weight": 3, "dashArray": "8 6", "fill": True,
                                       "fillColor": "#ffffff", "fillOpacity": 0.05},
         ).add_to(m)
+        if aoi_clipped:
+            folium.GeoJson(
+                aoi_clipped, name="Study area kept (inside pilot county)",
+                style_function=lambda f: {"color": "#ffffff", "weight": 3, "fill": True,
+                                          "fillColor": "#ffffff", "fillOpacity": 0.18},
+            ).add_to(m)
         b = shape(aoi["geometry"]).bounds
         m.fit_bounds([[b[1], b[0]], [b[3], b[2]]], padding=(20, 20))
 
@@ -100,8 +107,8 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
 
 
 def render_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi: dict | None = None,
-               key: str = "wcso_map"):
-    m = build_map(center, zoom, show_results, selected_pilot, aoi)
+               aoi_clipped: dict | None = None, key: str = "wcso_map"):
+    m = build_map(center, zoom, show_results, selected_pilot, aoi, aoi_clipped)
     return st_folium(m, height=520, use_container_width=True, key=key,
                      returned_objects=["all_drawings"])
 
