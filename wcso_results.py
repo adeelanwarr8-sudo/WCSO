@@ -1,6 +1,8 @@
 """Right-column results: KPI cards, run line and the five result tabs (example data)."""
 from __future__ import annotations
 
+import json
+
 import altair as alt
 import pandas as pd
 import streamlit as st
@@ -162,3 +164,82 @@ def tabs(df: pd.DataFrame):
 
     with t5:
         st.markdown(METHOD_MD)
+
+
+# ------------------------------------------------------------------ live NMD objects (before the change analysis)
+LIVE_BADGE = ('<span class="pill pill-ok" style="margin-left:0">Live · NMD2023 objects</span> '
+              '<span class="pill pill-off">Change analysis: next step</span>')
+
+
+def objects_table(fc: dict) -> pd.DataFrame:
+    rows = [f["properties"] for f in fc.get("features", [])]
+    df = pd.DataFrame(rows, columns=["object", "area_ha", "type", "code"])
+    df = df.rename(columns={"object": "Object", "area_ha": "Area (ha)", "type": "Dominant NMD type",
+                            "code": "NMD code"})
+    for c in ("NDVI trend /yr", "ΔNDVI", "ΔNDMI", "Priority"):
+        df[c] = "–"
+    return df
+
+
+def live_kpis(real: dict):
+    df = objects_table(real["geojson"])
+    cols = st.columns(4)
+    with cols[0]:
+        kpi("Mire objects", f"{len(df)}" + (f" of {real['n_found']}" if real["n_found"] > len(df) else ""))
+    with cols[1]:
+        kpi("Wetland in objects", f"{df['Area (ha)'].sum():,.0f} ha" if len(df) else "0 ha")
+    with cols[2]:
+        kpi("Largest object", f"{df['Area (ha)'].max():,.0f} ha" if len(df) else "–")
+    with cols[3]:
+        top = df.groupby("Dominant NMD type")["Area (ha)"].sum().sort_values(ascending=False)
+        kpi("Most common type", top.index[0] if len(top) else "–")
+
+
+def live_run_line(area: dict, objects: dict, real: dict):
+    st.markdown(
+        f'<div class="runline">{area["label"]} · {area["pilot"]} · objects ≥ {objects["min_ha"]:g} ha, '
+        f'largest {objects["max_n"]} kept · found in {real["seconds"]:.1f} s<br>{LIVE_BADGE}</div>',
+        unsafe_allow_html=True)
+
+
+def live_tabs(real: dict):
+    fc = real["geojson"]
+    df = objects_table(fc)
+    t1, t2, t3 = st.tabs(["Mire objects", "Objects by vegetation type", "Method"])
+    with t1:
+        if real["n_found"] > len(df):
+            st.caption(f"{real['n_found']} patches reach the minimum size; the {len(df)} largest are kept. "
+                       "Raise the minimum size or use a smaller area to keep all of them.")
+        st.dataframe(df, hide_index=True, width="stretch", height=min(35 * (len(df) + 1) + 3, 420),
+                     column_config={"Area (ha)": st.column_config.NumberColumn(format="%.1f")})
+        st.caption("Change columns and priority are filled by the 2019–2026 Sentinel-2 analysis (next step). "
+                   "Objects are ranked by area until then.")
+        c1, c2 = st.columns(2)
+        c1.download_button("⬇ Objects (GeoJSON)", json.dumps(fc), "wcso_objects.geojson",
+                           "application/geo+json", width="stretch")
+        c2.download_button("⬇ Table (CSV)", df.to_csv(index=False), "wcso_objects.csv", "text/csv",
+                           width="stretch")
+    with t2:
+        if len(df):
+            g = (df.groupby(["NMD code", "Dominant NMD type"])["Area (ha)"].agg(["count", "sum"]).reset_index()
+                 .rename(columns={"count": "Objects", "sum": "Area (ha)"}).sort_values("Area (ha)", ascending=False))
+            st.dataframe(g, hide_index=True, width="stretch",
+                         column_config={"Area (ha)": st.column_config.NumberColumn(format="%.0f")})
+            chart = alt.Chart(g).mark_bar(color="#1f5c45").encode(
+                x=alt.X("Area (ha):Q"), y=alt.Y("Dominant NMD type:N", sort="-x", axis=alt.Axis(labelLimit=260)),
+                tooltip=["Dominant NMD type", "Objects", alt.Tooltip("Area (ha):Q", format=",.0f")])
+            st.altair_chart(chart, width="stretch")
+            st.caption("Each object counts under its dominant (most frequent) NMD type.")
+    with t3:
+        st.markdown(LIVE_METHOD_MD)
+        st.markdown(METHOD_MD)
+
+
+LIVE_METHOD_MD = """
+**Objects (live now).** Pixels with NMD2023 v2.1 open-wetland codes 200–228 inside the study area are joined into
+connected patches (8-connected, 10 m, SWEREF 99 TM) in Earth Engine. Each patch is one mire object with its area and
+dominant NMD type. Patches below the minimum size are dropped; the largest are kept up to the object limit. These are
+*derived* objects, not an inventory. Patches cut by the study-area edge are clipped.
+
+---
+"""

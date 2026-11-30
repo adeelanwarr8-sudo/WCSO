@@ -5,6 +5,8 @@ Step 1: the user interface. Step 2a: the study area is checked against the pilot
 
 Run:  streamlit run app.py
 """
+import json
+
 import streamlit as st
 
 import wcso_ee
@@ -59,26 +61,61 @@ with left:
 if reset:
     st.session_state[f"{P}do_reset"] = True
     st.rerun()
+
+
+def geom_key(a: dict) -> str | None:
+    g = a.get("geometry")
+    return json.dumps(g["geometry"], sort_keys=True) if g else None
+
+
+# Live objects need Earth Engine, NMD-derived objects and a checked study area (drawn or box)
+live_possible = (EE["ok"] and objects["source"] == "Derive from NMD wetland" and geom_key(area) is not None
+                 and area.get("county_check", {}).get("status") in ("inside", "clipped"))
+
 if run:
     st.session_state[f"{P}has_results"] = True
     st.session_state[f"{P}run_area"] = area
     st.session_state[f"{P}run_periods"] = periods
+    st.session_state[f"{P}run_objects"] = objects
+    if live_possible:
+        with st.spinner("Finding mire objects in NMD2023 (Earth Engine)…"):
+            real = wcso_ee.derive_objects(area["pilot"], geom_key(area), float(objects["min_ha"]),
+                                          int(objects["max_n"]))
+        st.session_state[f"{P}real"] = {**real, "geom_key": geom_key(area),
+                                         "settings": (objects["min_ha"], objects["max_n"])}
+    else:
+        st.session_state.pop(f"{P}real", None)
     st.rerun()
 
 has_results = st.session_state.get(f"{P}has_results", False)
+real = st.session_state.get(f"{P}real")
+stale = bool(real) and (real["geom_key"] != geom_key(area)
+                        or real["settings"] != (objects["min_ha"], objects["max_n"]))
+live = bool(real) and not stale and "geojson" in real
 
 # Map view: follow the chosen pilot, demo site or drawn area
 if area["kind"] == "Demo site" and st.session_state.get(f"{P}demo") in DEMO_SITES:
     d = DEMO_SITES[st.session_state[f"{P}demo"]]
     center, zoom = d["center"], d["zoom"]
-elif has_results:
+elif has_results and not real:
     center, zoom = DEMO_SITES["Store Mosse (Jönköping)"]["center"], 12
 else:
     center, zoom = PILOTS[area["pilot"]]["center"], PILOTS[area["pilot"]]["zoom"]
 
 with right:
-    df = ranked_objects()
-    if has_results:
+    if real and stale:
+        st.info("The study area or object settings changed since the last run. Press **▶ Run screening** again.")
+    elif real and "error" in real:
+        st.error(f"Finding mire objects failed: {real['error']}")
+    elif live:
+        results.live_kpis(real)
+        results.live_run_line(st.session_state.get(f"{P}run_area", area),
+                              st.session_state.get(f"{P}run_objects", objects), real)
+        if not real["geojson"]["features"]:
+            st.warning("No NMD2023 open-wetland patch in this area reaches the minimum size. "
+                       "Lower the minimum size in step 2 or choose another area.")
+    elif has_results:
+        df = ranked_objects()
         results.kpi_row(df)
         results.run_line(st.session_state.get(f"{P}run_area", area), st.session_state.get(f"{P}run_periods", periods))
     else:
@@ -88,12 +125,23 @@ with right:
     with mc:
         drawn_mode = area["kind"] == "Draw on map"
         clipped = area.get("geometry") if area.get("county_check", {}).get("status") == "clipped" else None
-        render_map(center, zoom, show_results=has_results, selected_pilot=area["pilot"],
-                   aoi=aoi if drawn_mode else None, aoi_clipped=clipped if drawn_mode else None, key=MAP_KEY)
+        if drawn_mode:
+            map_aoi, map_clipped = aoi, clipped
+        else:   # bounding box: show the part that is analysed
+            map_aoi, map_clipped = area.get("geometry"), None
+        render_map(center, zoom, show_results=has_results and not real, selected_pilot=area["pilot"],
+                   aoi=map_aoi, aoi_clipped=map_clipped, objects=real["geojson"] if live else None, key=MAP_KEY)
     with lc:
-        priority_legend()
-        st.caption("Dashed white line: your drawn area. Solid white: the part kept inside the pilot county. "
+        if live:
+            st.markdown('<div class="legend"><b>Mire objects</b><div><span class="sw" style="background:#38d9c0">'
+                        '</span>NMD2023 wetland patch</div></div>', unsafe_allow_html=True)
+            st.caption("Priority colours appear after the change analysis (next step).")
+        else:
+            priority_legend()
+        st.caption("Dashed white line: your study area. Solid white: the part kept inside the pilot county. "
                    "Dashed green outline: Norrbotten preview.")
 
-    if has_results:
+    if live:
+        results.live_tabs(real)
+    elif has_results and not real:
         results.tabs(df)

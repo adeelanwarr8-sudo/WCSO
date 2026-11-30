@@ -20,7 +20,7 @@ import time
 
 import streamlit as st
 
-from wcso_config import EE_PROJECT, NMD_CRS, NMD_SCALE, NMD_WETLAND_ASSETS
+from wcso_config import EE_PROJECT, NMD_CRS, NMD_SCALE, NMD_WETLAND_ASSETS, NMD_WETLAND_NAMES
 
 TABLE_KEYS = ("gcp_service_account", "earthengine", "ee", "ee_service_account", "service_account",
               "google_service_account", "gee", "GEE")
@@ -140,3 +140,44 @@ def wetland_in_area(county: str, geojson_geometry: str) -> dict:
                 "seconds": time.time() - t0}
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"[:300], "seconds": time.time() - t0}
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=100)
+def derive_objects(county: str, geojson_geometry: str, min_ha: float, max_n: int) -> dict:
+    """Mire objects = connected NMD2023 open-wetland patches inside the study area.
+
+    Pixels with codes 200–228 are joined into patches (8-connected, 10 m, EPSG:3006). Each patch keeps its area and
+    its dominant NMD code; patches below min_ha are dropped and the largest max_n are returned (WGS84 GeoJSON).
+    Returns {"geojson": FeatureCollection, "n_found": .., "seconds": ..} or {"error": ..}.
+    """
+    import ee
+    t0 = time.time()
+    try:
+        geom = ee.Geometry(json.loads(geojson_geometry), "EPSG:4326", False)
+        code = ee.Image(NMD_WETLAND_ASSETS[county]).select(0).rename("code")
+        wet = code.gte(200).And(code.lte(228))
+        stack = wet.selfMask().rename("wet").addBands(code.updateMask(wet).toInt())
+        vectors = stack.reduceToVectors(
+            reducer=ee.Reducer.mode(), geometry=geom, crs=NMD_CRS, scale=NMD_SCALE, geometryType="polygon",
+            eightConnected=True, labelProperty="wet", maxPixels=1e9, tileScale=4)
+        min_m2 = float(min_ha) * 1e4
+
+        def add_area(f):
+            return f.set("area_ha", f.geometry(1).area(1).divide(1e4))
+
+        big = vectors.map(add_area).filter(ee.Filter.gte("area_ha", float(min_ha))).sort("area_ha", False)
+        top = big.limit(int(max_n)).map(
+            lambda f: ee.Feature(f.geometry(1).simplify(5).transform("EPSG:4326", 1),
+                                 {"area_ha": f.get("area_ha"), "code": f.get("mode")}))
+        out = ee.Dictionary({"n": big.size(), "fc": top}).getInfo()
+        feats = []
+        for i, f in enumerate(out["fc"]["features"], start=1):
+            p = f.get("properties", {})
+            c = int(p["code"]) if p.get("code") is not None else None
+            feats.append({"type": "Feature", "geometry": f["geometry"],
+                          "properties": {"object": i, "area_ha": round(float(p.get("area_ha") or 0), 1), "code": c,
+                                         "type": NMD_WETLAND_NAMES.get(c, (str(c), ""))[0]}})
+        return {"geojson": {"type": "FeatureCollection", "features": feats}, "n_found": int(out["n"]),
+                "seconds": time.time() - t0, "min_m2": min_m2}
+    except Exception as exc:
+        return {"error": f"{type(exc).__name__}: {exc}"[:400], "seconds": time.time() - t0}

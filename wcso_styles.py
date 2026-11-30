@@ -70,7 +70,7 @@ def header(ee_status: str = "off"):
         <div><div class="wcso-title">Wetland Change Screening Observatory</div>
         <div class="wcso-sub">Satellite screening of open mires for follow-up by IR aerial-photo interpretation
         and fieldwork · pilot counties in Sweden</div></div>
-        <div><span class="pill {pill[0]}">{pill[1]}</span><span class="pill pill-wait">Results: example data</span></div>
+        <div><span class="pill {pill[0]}">{pill[1]}</span><span class="pill pill-wait">Change analysis: in development</span></div>
         </div>""",
         unsafe_allow_html=True,
     )

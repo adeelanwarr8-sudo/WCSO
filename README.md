@@ -73,7 +73,14 @@ Other table names, or the whole key file pasted as one JSON string, are also rec
 Optional: `EE_PROJECT = "ee-adeelanwarr8"`. The **Earth Engine status** panel under step 5 shows whether the
 sign-in worked and whether the three NMD wetland assets can be read.
 
-Live so far: the NMD2023 open-wetland area (by code) inside the study area. Results tabs are still example data.
+Live so far:
+- the NMD2023 open-wetland area (by code) inside the study area (step 1 and step 2);
+- **mire objects**: with “Derive from NMD wetland”, Run joins the NMD open-wetland pixels in the study area into
+  patches in Earth Engine, keeps those above the minimum size (largest first, up to the object limit) and shows
+  them on the map and in the table with area and dominant NMD type.
+
+Not yet live: the 2019–2026 change analysis and priorities. Without Earth Engine (or with another object
+source), Run still shows the labelled example results.
 
 ## Files (flat layout)
 
@@ -83,7 +90,7 @@ wcso_config.py            pilot counties, season zones, thresholds, colours, veg
 wcso_panels.py            steps 1–5 (study area, mire objects, periods and season, thresholds, run)
 wcso_map_view.py          Folium map, drawing tools, drawn and clipped study area
 wcso_aoi.py               study-area check: inside / clipped / outside the pilot counties
-wcso_ee.py                Earth Engine sign-in from secrets, asset check, NMD wetland count
+wcso_ee.py                Earth Engine sign-in from secrets, asset check, NMD wetland count, mire objects
 wcso_results.py           KPI cards, run line and the five result tabs
 wcso_mock_data.py         example results (replaced step by step)
 wcso_styles.py            styling and small HTML blocks

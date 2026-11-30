@@ -200,3 +200,57 @@ def test_no_wetland_found_warns(monkeypatch):
 def test_without_secrets_app_says_not_connected():
     at = _new()
     assert any("not connected yet" in m.value for m in at.markdown)
+
+
+# ------------------------------------------------------------------ step 2c: live NMD objects (stand-in)
+def _fake_objects(county, g, min_ha, max_n):
+    feats = [{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[
+        [13.92, 57.27], [13.95, 57.27], [13.95, 57.29], [13.92, 57.29], [13.92, 57.27]]]},
+        "properties": {"object": 1, "area_ha": 412.3, "code": 213, "type": "Fastmattemyr, mager"}},
+        {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [[
+            [13.96, 57.30], [13.97, 57.30], [13.97, 57.31], [13.96, 57.31], [13.96, 57.30]]]},
+         "properties": {"object": 2, "area_ha": 38.0, "code": 216, "type": "Mjukmattemyr"}}]
+    return {"geojson": {"type": "FeatureCollection", "features": feats}, "n_found": 2, "seconds": 1.2}
+
+
+def _connected(monkeypatch):
+    import wcso_ee
+    monkeypatch.setattr(wcso_ee, "connect", lambda: {"ok": True, "email": "sa@x", "project": "p", "where": "[t]"})
+    monkeypatch.setattr(wcso_ee, "asset_access", lambda: {})
+    monkeypatch.setattr(wcso_ee, "wetland_in_area",
+                        lambda c, g: {"by_code": {213: 450.0}, "wetland_ha": 450.0, "seconds": 0.5})
+    monkeypatch.setattr(wcso_ee, "derive_objects", _fake_objects)
+
+
+def test_run_with_ee_shows_live_objects_not_examples(monkeypatch):
+    _connected(monkeypatch)
+    at = _new()
+    at.session_state["wcso_map"] = {"all_drawings": [_rect(13.90, 57.25, 14.00, 57.33)]}
+    at.run()
+    at.segmented_control(key="wcso_obj_src").set_value("Derive from NMD wetland").run()
+    [b for b in at.button if b.label.startswith("▶")][0].click().run()
+    assert not at.exception, at.exception
+    assert len(at.tabs) == 3                                   # live tabs, not the five example tabs
+    assert any("Live · NMD2023 objects" in m.value for m in at.markdown)
+    assert any("Fastmattemyr, mager" in str(d.value) for d in at.dataframe)
+
+
+def test_changing_area_after_run_asks_to_run_again(monkeypatch):
+    _connected(monkeypatch)
+    at = _new()
+    at.session_state["wcso_map"] = {"all_drawings": [_rect(13.90, 57.25, 14.00, 57.33)]}
+    at.run()
+    at.segmented_control(key="wcso_obj_src").set_value("Derive from NMD wetland").run()
+    [b for b in at.button if b.label.startswith("▶")][0].click().run()
+    at.session_state["wcso_map"] = {"all_drawings": [_rect(13.80, 57.25, 13.90, 57.33)]}
+    at.run()
+    assert any("changed since the last run" in i.value for i in at.info)
+    assert len(at.tabs) == 0
+
+
+def test_without_ee_run_still_shows_labelled_examples():
+    at = _new()
+    at.segmented_control(key="wcso_area_kind").set_value("Demo site").run()
+    at.segmented_control(key="wcso_obj_src").set_value("Derive from NMD wetland").run()
+    [b for b in at.button if b.label.startswith("▶")][0].click().run()
+    assert len(at.tabs) == 5

@@ -38,8 +38,11 @@ def drawn_centroid(feature: dict) -> tuple[float, float]:
     return c.y, c.x
 
 
+OBJECT_COLOR = "#38d9c0"   # real NMD objects before the change analysis (no priority yet)
+
+
 def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi: dict | None = None,
-              aoi_clipped: dict | None = None) -> folium.Map:
+              aoi_clipped: dict | None = None, objects: dict | None = None) -> folium.Map:
     m = folium.Map(location=center, zoom_start=zoom, tiles=None, control_scale=True)
     # Base layers: only one is shown at a time (imagery first, it suits mires best)
     folium.TileLayer(
@@ -62,7 +65,16 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
         tooltip=folium.GeoJsonTooltip(fields=["county", "status"], aliases=["Pilot county", "Status"]),
     ).add_to(m)
 
-    if show_results:
+    if objects and objects.get("features"):
+        folium.GeoJson(
+            objects, name=f"Mire objects from NMD2023 ({len(objects['features'])})",
+            style_function=lambda f: {"color": OBJECT_COLOR, "weight": 2, "fillColor": OBJECT_COLOR,
+                                      "fillOpacity": 0.25},
+            highlight_function=lambda f: {"weight": 4, "fillOpacity": 0.45},
+            tooltip=folium.GeoJsonTooltip(fields=["object", "area_ha", "type", "code"],
+                                          aliases=["Object", "Area (ha)", "Dominant NMD type", "NMD code"]),
+        ).add_to(m)
+    elif show_results:
         def obj_style(feat):
             c = PRIORITY_COLORS.get(feat["properties"]["priority"], "#555")
             return {"color": c, "weight": 2.5, "fillColor": c, "fillOpacity": 0.3}
@@ -107,8 +119,8 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
 
 
 def render_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi: dict | None = None,
-               aoi_clipped: dict | None = None, key: str = "wcso_map"):
-    m = build_map(center, zoom, show_results, selected_pilot, aoi, aoi_clipped)
+               aoi_clipped: dict | None = None, objects: dict | None = None, key: str = "wcso_map"):
+    m = build_map(center, zoom, show_results, selected_pilot, aoi, aoi_clipped, objects)
     return st_folium(m, height=520, use_container_width=True, key=key,
                      returned_objects=["all_drawings"])
 

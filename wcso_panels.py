@@ -286,8 +286,12 @@ def run_panel(ready: bool) -> tuple[bool, bool]:
         c1, c2 = st.columns([2, 1])
         run = c1.button("▶ Run screening", type="primary", width="stretch", disabled=not ready, key=f"{P}run")
         reset = c2.button("Reset", width="stretch", key=f"{P}reset")
-        if st.session_state.get(f"{P}has_results"):
-            st.caption("✓ Showing example results. The real analysis is connected in a later step.")
+        real = st.session_state.get(f"{P}real")
+        if real and "geojson" in real:
+            st.caption("✓ Live mire objects from NMD2023. The 2019–2026 change analysis is the next step.")
+        elif st.session_state.get(f"{P}has_results"):
+            st.caption("✓ Showing example results. With Earth Engine connected and “Derive from NMD wetland”, "
+                       "Run finds real mire objects.")
         elif not ready:
             st.caption("Complete the steps marked Needed.")
     return run, reset
