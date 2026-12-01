@@ -183,7 +183,7 @@ def test_connected_app_counts_nmd_wetland(monkeypatch):
     assert any("NMD2023 open wetland: 400 ha" in m.value for m in at.markdown)
     assert any("Earth Engine connected" in m.value for m in at.markdown)
     at.segmented_control(key="wcso_obj_src").set_value("Derive from NMD wetland").run()
-    assert len(at.dataframe) >= 1
+    assert len(at.dataframe) == 0                  # no breakdown table in step 2 any more
 
 
 def test_no_wetland_found_warns(monkeypatch):
@@ -230,9 +230,11 @@ def test_run_with_ee_shows_live_objects_not_examples(monkeypatch):
     at.segmented_control(key="wcso_obj_src").set_value("Derive from NMD wetland").run()
     [b for b in at.button if b.label.startswith("▶")][0].click().run()
     assert not at.exception, at.exception
-    assert len(at.tabs) == 3                                   # live tabs, not the five example tabs
+    assert len(at.tabs) == 0                                   # vegetation-type view: summary, not example tabs
     assert any("Live · NMD2023 objects" in m.value for m in at.markdown)
-    assert any("Fastmattemyr, mager" in str(d.value) for d in at.dataframe)
+    assert any("Area by NMD vegetation type" in m.value for m in at.markdown)
+    assert any("Fastmattemyr, mager" in str(d.value.data if hasattr(d.value, "data") else d.value)
+               for d in at.dataframe)
 
 
 def test_changing_area_after_run_asks_to_run_again(monkeypatch):
@@ -291,13 +293,15 @@ def _run_live(monkeypatch):
 
 def test_change_analysis_ranks_objects(monkeypatch):
     at = _run_live(monkeypatch)
+    assert at.segmented_control(key="wcso_colour_by").value == "Vegetation type"
+    assert len(at.tabs) == 0 and any("Area by NMD vegetation type" in m.value for m in at.markdown)
+    at.segmented_control(key="wcso_colour_by").set_value("Priority").run()
     assert [t.label for t in at.tabs] == ["Ranked objects", "Change by vegetation type", "Object detail", "Method"]
     assert any("Live · change 2019–2026" in m.value and "Dynamic World" in m.value for m in at.markdown)
     table = _ranked(at)
     assert list(table["Priority"])[:2] == ["High", "Check data"]
     top = table.iloc[0]
     assert top["Score"] == 7 and "Conversion" in top["Flags"] and top["Evidence"].startswith("NDVI; optical + radar")
-    assert at.segmented_control(key="wcso_colour_by").value == "Vegetation type"
 
 
 def test_thresholds_apply_without_rerunning_earth_engine(monkeypatch):
@@ -305,6 +309,7 @@ def test_thresholds_apply_without_rerunning_earth_engine(monkeypatch):
     at = _run_live(monkeypatch)
     import wcso_ee
     monkeypatch.setattr(wcso_ee, "screen_objects", lambda *a: calls.append(1) or _fake_change(*a))
+    at.segmented_control(key="wcso_colour_by").set_value("Priority").run()
     at.number_input(key="wcso_t3").set_value(0.05).run()          # NDVI slope threshold far above the trend
     table = _ranked(at)
     assert "Encroachment" not in " ".join(table["Flags"].astype(str))

@@ -193,18 +193,6 @@ def objects_panel(area_kind: str, nmd: dict | None = None) -> dict:
                         'study area become the objects. Not an inventory; marked as derived.</div>',
                         unsafe_allow_html=True)
             ready = True
-            if nmd and nmd.get("by_code"):
-                tot = nmd["wetland_ha"]
-                rows = sorted(nmd["by_code"].items(), key=lambda kv: -kv[1])
-                st.dataframe(
-                    [{"Code": c, "NMD type": NMD_WETLAND_NAMES.get(c, (str(c), ""))[0],
-                      "ha": round(ha), "%": round(100 * ha / tot)} for c, ha in rows],
-                    hide_index=True, width="stretch", height=min(35 * (len(rows) + 1) + 3, 250),
-                    column_config={"Code": st.column_config.NumberColumn(width=46, format="%d"),
-                                   "NMD type": st.column_config.TextColumn(width=170),
-                                   "ha": st.column_config.NumberColumn(width=58, format="%d"),
-                                   "%": st.column_config.NumberColumn(width=40, format="%d")})
-                st.caption("Live from Earth Engine: NMD2023 v2.1 open-wetland pixels in your study area.")
         c1, c2 = st.columns(2)
         min_ha = c1.number_input("Min. size (ha)", 0.5, 500.0, 5.0, 0.5, key=f"{P}minha")
         max_n = int(c2.number_input("Max. objects", 10, 1000, 250, 10, key=f"{P}maxn"))

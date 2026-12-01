@@ -65,10 +65,8 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
     folium.GeoJson(
         load_pilot_counties(), name="Pilot counties (SCB)",
         style_function=county_style,
-        # With objects on the map the county layer must not catch the mouse, so object tooltips show instead
-        interactive=not has_objects,
-        tooltip=None if has_objects else folium.GeoJsonTooltip(fields=["county", "status"],
-                                                               aliases=["Pilot county", "Status"]),
+        # The county outline is for orientation only: no popup, and it never catches the mouse
+        interactive=False,
     ).add_to(m)
 
     if objects and objects.get("features"):

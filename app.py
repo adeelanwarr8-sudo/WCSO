@@ -120,7 +120,14 @@ with right:
         st.error(f"Finding mire objects failed: {real['error']}")
     elif live:
         live_df = results.live_frame(real, thresholds)
-        results.live_kpis(real, live_df)
+        view = "Vegetation type"
+        if results.has_change(live_df):
+            view = st.segmented_control("Show", ["Vegetation type", "Priority"], default="Vegetation type",
+                                        key=f"{P}colour_by") or "Vegetation type"
+        if view == "Priority":
+            results.live_kpis(real, live_df)
+        else:
+            results.type_kpis(live_df)
         results.live_run_line(st.session_state.get(f"{P}run_area", area),
                               st.session_state.get(f"{P}run_objects", objects),
                               st.session_state.get(f"{P}run_periods", periods), real, live_df)
@@ -144,10 +151,7 @@ with right:
             map_aoi, map_clipped = aoi, clipped
         else:   # bounding box: show the part that is analysed
             map_aoi, map_clipped = area.get("geometry"), None
-        colour_by = "Vegetation type"
-        if live and results.has_change(live_df):
-            colour_by = st.segmented_control("Colour objects by", ["Vegetation type", "Priority"],
-                                             default="Vegetation type", key=f"{P}colour_by") or "Vegetation type"
+        colour_by = view if live else "Vegetation type"
         render_map(center, zoom, show_results=has_results and not real, selected_pilot=area["pilot"],
                    aoi=map_aoi, aoi_clipped=map_clipped,
                    objects=results.coloured_geojson(real, live_df) if live else None,
@@ -159,10 +163,10 @@ with right:
             results.type_legend(real["geojson"])
         else:
             priority_legend()
-        st.caption("Dashed white line: your study area. Solid white: the part kept inside the pilot county. "
-                   "Dashed green outline: Norrbotten preview.")
 
-    if live:
+    if live and colour_by == "Vegetation type":
+        results.type_summary(live_df)
+    elif live:
         results.live_tabs(real, live_df)
     elif has_results and not real:
         results.tabs(df)

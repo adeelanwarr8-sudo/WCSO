@@ -426,3 +426,44 @@ def type_legend(fc: dict):
                 unsafe_allow_html=True)
     if any(c > 220 for c in totals):
         st.caption("Paler shade: the same type outside a mire (ej på myr).")
+
+
+def _type_table(df: pd.DataFrame) -> pd.DataFrame:
+    g = (df.groupby(["NMD code", "NMD type"])["Area (ha)"].agg(["count", "sum"])
+         .rename(columns={"count": "Objects", "sum": "Area (ha)"}).reset_index()
+         .sort_values("Area (ha)", ascending=False))
+    tot = g["Area (ha)"].sum()
+    g["Share"] = g["Area (ha)"] / tot * 100 if tot else 0
+    return g
+
+
+def type_kpis(df: pd.DataFrame):
+    """Header cards for the vegetation-type view: objects, mapped area and the three largest types."""
+    g = _type_table(df) if len(df) else pd.DataFrame()
+    cols = st.columns(5)
+    with cols[0]:
+        kpi("Mire objects", f"{len(df)}")
+    with cols[1]:
+        kpi("Open wetland in objects", f"{df['Area (ha)'].sum():,.0f} ha" if len(df) else "0 ha")
+    for i, (_, r) in enumerate(g.head(3).iterrows()):
+        with cols[2 + i]:
+            kpi(f"{r['NMD type']} · {r['Share']:.0f}%", f"{r['Area (ha)']:,.0f} ha", nmd_color(r["NMD code"]))
+
+
+def type_summary(df: pd.DataFrame):
+    """Under the map in the vegetation-type view: area by NMD type of the mire objects."""
+    if not len(df):
+        return
+    g = _type_table(df)
+    st.markdown("**Area by NMD vegetation type**")
+    st.dataframe(g.style.format({"Area (ha)": "{:,.0f}", "Share": "{:.0f}%"}), hide_index=True, width="stretch",
+                 height=min(35 * (len(g) + 1) + 3, 420))
+    g["color"] = g["NMD code"].map(nmd_color)
+    chart = alt.Chart(g).mark_bar().encode(
+        x=alt.X("Area (ha):Q"), y=alt.Y("NMD type:N", sort="-x", axis=alt.Axis(labelLimit=260), title=None),
+        color=alt.Color("color:N", scale=None),
+        tooltip=["NMD type", "Objects", alt.Tooltip("Area (ha):Q", format=",.0f"),
+                 alt.Tooltip("Share:Q", format=".0f")])
+    st.altair_chart(chart, width="stretch")
+    st.caption("Mire objects are connected NMD2023 patches of one vegetation type, at least the minimum size. "
+               "Switch to **Priority** above for the change screening results.")
