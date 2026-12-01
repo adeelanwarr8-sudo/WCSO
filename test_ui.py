@@ -291,7 +291,7 @@ def test_change_analysis_ranks_objects(monkeypatch):
     assert any("Live · Sentinel-2 change 2019–2026" in m.value for m in at.markdown)
     table = _ranked(at)
     assert list(table["Priority"])[:2] == ["High", "Check data"]
-    assert at.segmented_control(key="wcso_colour_by").value == "Priority"
+    assert at.segmented_control(key="wcso_colour_by").value == "Vegetation type"
 
 
 def test_thresholds_apply_without_rerunning_earth_engine(monkeypatch):
@@ -307,8 +307,9 @@ def test_thresholds_apply_without_rerunning_earth_engine(monkeypatch):
 
 def test_colour_by_vegetation_type_and_object_detail(monkeypatch):
     at = _run_live(monkeypatch)
-    at.segmented_control(key="wcso_colour_by").set_value("Vegetation type").run()
+    assert any("NMD vegetation type" in m.value for m in at.markdown)       # default colouring
+    at.segmented_control(key="wcso_colour_by").set_value("Priority").run()
     assert not at.exception, at.exception
-    assert any("NMD vegetation type" in m.value for m in at.markdown)
+    assert any("Follow-up priority" in m.value for m in at.markdown)
     at.selectbox(key="wcso_detail_obj").set_value(2).run()
     assert any("usable summers: 3 of 8" in c.value for c in at.caption)

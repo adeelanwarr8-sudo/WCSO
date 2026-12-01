@@ -144,8 +144,8 @@ with right:
             map_aoi, map_clipped = area.get("geometry"), None
         colour_by = "Vegetation type"
         if live and results.has_change(live_df):
-            colour_by = st.segmented_control("Colour objects by", ["Priority", "Vegetation type"],
-                                             default="Priority", key=f"{P}colour_by") or "Priority"
+            colour_by = st.segmented_control("Colour objects by", ["Vegetation type", "Priority"],
+                                             default="Vegetation type", key=f"{P}colour_by") or "Vegetation type"
         render_map(center, zoom, show_results=has_results and not real, selected_pilot=area["pilot"],
                    aoi=map_aoi, aoi_clipped=map_clipped,
                    objects=results.coloured_geojson(real, live_df) if live else None,
