@@ -306,28 +306,29 @@ def _s1_rows(fc_in, months, years):
 def _edge_rows(fc_in, ring_m: int):
     """Share of the ring round each object (ring_m wide) cleared 2019–2025 (Hansen lossyear 19–25).
 
-    Computed from totals rather than ring polygons (cutting the object out of its buffer is slow on complex mire
-    outlines): ring share = (loss in buffer − loss in object) / (pixels in buffer − pixels in object), at 30 m.
+    Done on the raster, with no buffer polygons (buffering complex mire outlines can give geometries that Earth
+    Engine cannot reproject): objects are rasterised with their number at 30 m; a ring pixel lies within ring_m
+    of an object but outside all objects and belongs to the object most common round it (focal mode); one grouped
+    sum then gives loss and pixel counts per ring.
     """
     import ee
     objs = _objects_fc(fc_in)
-    bufs = objs.map(lambda f: f.setGeometry(f.geometry().simplify(10).buffer(ring_m, 10)))
+    ids = objs.reduceToImage(["object"], ee.Reducer.first()).rename("id")
+    # Mode of the object numbers within ring_m, ignoring empty pixels; kept only outside the objects themselves
+    near = ids.reduceNeighborhood(reducer=ee.Reducer.mode(), kernel=ee.Kernel.circle(ring_m, "meters"),
+                                  skipMasked=False)
+    ring_id = near.updateMask(ids.mask().Not()).rename("id").toInt()
     ly = ee.Image(HANSEN).select("lossyear")
     loss = ly.gte(HANSEN_FIRST - 2000).And(ly.lte(HANSEN_LAST - 2000)).unmask(0).rename("loss")
-    img = loss.addBands(ee.Image.constant(1).rename("px"))
-    both = (img.reduceRegions(collection=bufs, reducer=ee.Reducer.sum(), scale=30, crs=NMD_CRS)
-            .map(lambda f: f.set("ring", 1))
-            .merge(img.reduceRegions(collection=objs, reducer=ee.Reducer.sum(), scale=30, crs=NMD_CRS)))
-    rows = _features(both.map(lambda f: ee.Feature(None, f.toDictionary())).getInfo())
-    buf, obj = {}, {}
-    for r in rows:
-        p = r["properties"]
-        (buf if p.get("ring") == 1 else obj)[int(p["object"])] = p
+    img = loss.addBands(ee.Image.constant(1).rename("px")).addBands(ring_id).updateMask(ring_id.mask())
+    region = objs.geometry(10).bounds(10).buffer(ring_m + 60, 10)
+    groups = img.reduceRegion(reducer=ee.Reducer.sum().repeat(2).group(groupField=2, groupName="id"),
+                              geometry=region, crs=NMD_CRS, scale=30, maxPixels=1e9, tileScale=2)
     out = {}
-    for k, b in buf.items():
-        o = obj.get(k, {})
-        px = (b.get("px") or 0) - (o.get("px") or 0)
-        out[k] = {"edge_loss": max(0.0, ((b.get("loss") or 0) - (o.get("loss") or 0)) / px) if px > 0 else None}
+    for g in (groups.get("groups").getInfo() or []):
+        loss_px, px = g["sum"]
+        if px:
+            out[int(g["id"])] = {"edge_loss": loss_px / px}
     return out
 
 
