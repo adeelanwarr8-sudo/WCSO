@@ -85,8 +85,8 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
 
         fields, aliases = ["object", "area_ha", "type", "code"], ["Object", "Area (ha)", "NMD type", "NMD code"]
         if "priority" in objects["features"][0]["properties"]:
-            fields += ["priority", "flags"]
-            aliases += ["Priority", "Flags"]
+            fields += ["priority", "flags", "evidence"]
+            aliases += ["Priority", "Flags", "Evidence"]
         folium.GeoJson(
             objects, name=f"Mire objects by {colour_by.lower()} ({len(objects['features'])})",
             style_function=type_style,

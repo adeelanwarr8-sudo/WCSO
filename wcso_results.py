@@ -168,10 +168,11 @@ def tabs(df: pd.DataFrame):
 
 # ------------------------------------------------------------------ live NMD objects and change analysis
 LIVE_BADGE_OBJ = '<span class="pill pill-ok" style="margin-left:0">Live · NMD2023 objects</span> '
-LIVE_BADGE_CHG = '<span class="pill pill-ok">Live · Sentinel-2 change 2019–2026</span> '
-NEXT_BADGE = '<span class="pill pill-off">Next: Dynamic World, Sentinel-1, forest loss</span>'
+LIVE_BADGE_CHG = '<span class="pill pill-ok">Live · change 2019–2026</span> '
 
-CHANGE_COLS = ["NDVI trend /yr", "ΔNDVI", "NDMI trend /yr", "ΔNDMI", "Usable summers"]
+CHANGE_COLS = ["ΔNDVI", "ΔNDMI", "ΔConverted", "ΔWater", "Edge loss %", "ΔVV (dB)", "Usable summers",
+               "NDVI trend /yr", "NDMI trend /yr"]
+SOURCE_NAMES = {"s2": "Sentinel-2", "dw": "Dynamic World", "s1": "Sentinel-1", "edge": "Hansen forest loss"}
 
 
 def live_frame(real: dict, thresholds: dict) -> pd.DataFrame:
@@ -182,14 +183,14 @@ def live_frame(real: dict, thresholds: dict) -> pd.DataFrame:
     ch = real.get("change") or {}
     if "series" in ch and len(df):
         from wcso_change import analyse
-        a = analyse(ch["series"], thresholds)
+        a = analyse(ch["series"], thresholds, ch.get("edge"))
         if len(a):
             df = df.merge(a, on="Object", how="left")
             order = {p: i for i, p in enumerate(PRIORITY_ORDER)}
             df["_o"] = df["Priority"].map(order)
             df = df.sort_values(["_o", "Score", "Area (ha)"], ascending=[True, False, False]).drop(columns="_o")
             return df
-    for c in ("Priority", "Flags", *CHANGE_COLS):
+    for c in ("Priority", "Flags", "Evidence", *CHANGE_COLS):
         df[c] = "–"
     return df
 
@@ -200,13 +201,14 @@ def has_change(df: pd.DataFrame) -> bool:
 
 def coloured_geojson(real: dict, df: pd.DataFrame) -> dict:
     """Copy of the objects GeoJSON with priority and flags added for map styling and tooltips."""
-    info = df.set_index("Object")[["Priority", "Flags"]].to_dict("index") if len(df) else {}
+    info = df.set_index("Object")[["Priority", "Flags", "Evidence"]].to_dict("index") if len(df) else {}
     feats = []
     for f in real["geojson"].get("features", []):
         p = dict(f["properties"])
         i = info.get(p["object"], {})
         p["priority"] = i.get("Priority", "–")
         p["flags"] = i.get("Flags", "–")
+        p["evidence"] = i.get("Evidence", "–")
         feats.append({**f, "properties": p})
     return {"type": "FeatureCollection", "features": feats}
 
@@ -244,19 +246,26 @@ def live_kpis(real: dict, df: pd.DataFrame):
 def live_run_line(area: dict, objects: dict, periods: dict, real: dict, df: pd.DataFrame):
     months = ", ".join(MONTHS[m] for m in periods["months"])
     ch = real.get("change") or {}
+    secs = ch.get("seconds") if isinstance(ch.get("seconds"), dict) else {}
     timing = f"objects {real['seconds']:.1f} s"
-    if "seconds" in ch:
-        timing += f" · change {ch['seconds']:.0f} s"
-    badges = LIVE_BADGE_OBJ + (LIVE_BADGE_CHG if has_change(df) else "") + NEXT_BADGE
+    if secs:
+        timing += f" · indicators {secs.get('total', 0):.0f} s (run side by side)"
+    sources = [SOURCE_NAMES[k] for k in ("s2", "dw", "edge", "s1") if k in secs]
+    extra = f" · ring {ch.get('ring_m', periods.get('edge_m', 100))} m" if "edge" in secs else ""
+    badges = LIVE_BADGE_OBJ + (LIVE_BADGE_CHG if has_change(df) else "")
+    badges += "".join(f'<span class="pill pill-ok">{n}</span> ' for n in sources)
     st.markdown(
         f'<div class="runline">{area["label"]} · {area["pilot"]} · objects ≥ {objects["min_ha"]:g} ha · '
-        f'summers 2019–2026 ({months}) · trend + 2019–20 vs 2025–26 · {timing}<br>{badges}</div>',
+        f'summers 2019–2026 ({months}) · trend + 2019–20 vs 2025–26{extra} · {timing}<br>{badges}</div>',
         unsafe_allow_html=True)
+    for k, err in (ch.get("errors") or {}).items():
+        st.warning(f"{SOURCE_NAMES.get(k, k)} could not be read, so its flag is left out of this run: {err}")
 
 
 def _style_priority(df: pd.DataFrame):
     fmt = {"Area (ha)": "{:,.1f}", "NDVI trend /yr": "{:+.4f}", "ΔNDVI": "{:+.3f}", "NDMI trend /yr": "{:+.4f}",
-           "ΔNDMI": "{:+.3f}"}
+           "ΔNDMI": "{:+.3f}", "ΔConverted": "{:+.3f}", "ΔWater": "{:+.3f}", "Edge loss %": "{:.1f}",
+           "ΔVV (dB)": "{:+.2f}"}
     return (df.style.format({k: v for k, v in fmt.items() if k in df.columns}, na_rep="–")
             .map(_priority_cell_style, subset=["Priority"]))
 
@@ -272,14 +281,16 @@ def live_tabs(real: dict, df: pd.DataFrame):
         if real["n_found"] > len(df):
             st.caption(f"{real['n_found']} patches reach the minimum size; the {len(df)} largest are kept. "
                        "Raise the minimum size or use a smaller area to keep all of them.")
-        cols = ["Object", "Priority", "Score", "Flags", "NMD type", "Area (ha)", *CHANGE_COLS] if change \
+        cols = ["Object", "Priority", "Score", "Flags", "Evidence", "NMD type", "Area (ha)", *CHANGE_COLS] if change \
             else ["Object", "Area (ha)", "NMD type", "NMD code", "Priority", *CHANGE_COLS]
         view = df[[c for c in cols if c in df.columns]]
         st.dataframe(_style_priority(view) if change else view, hide_index=True, width="stretch",
                      height=min(35 * (len(view) + 1) + 3, 460))
         if change:
-            st.caption("Encroachment: NDVI trend and 2019–20 → 2025–26 change both above threshold. Drying: NDMI "
-                       "trend and change both below threshold. Adjust in step 4; the table updates at once.")
+            st.caption("A flag needs the 2019–2026 trend and the 2019–20 → 2025–26 change to agree. Conversion (3) "
+                       "and Open water (1): Dynamic World. Drying (2): NDMI, with Sentinel-1 VV as support. "
+                       "Encroachment (2): NDVI or Dynamic World trees. Edge clear-cut (2): Hansen loss 2019–2024 in "
+                       "the ring. Score ≥ 4 High, 2–3 Medium, 1 Low. Thresholds in step 4 apply at once.")
         else:
             st.caption("Change columns and priority are filled by the 2019–2026 Sentinel-2 analysis.")
         c1, c2 = st.columns(2)
@@ -310,13 +321,15 @@ def _by_type(df: pd.DataFrame, change: bool):
             ok = w[w[col].notna()]
             out[f"Mean {col}"] = ok.groupby(["NMD code", "NMD type"]).apply(
                 lambda x: (x[col] * x["_w"]).sum() / x["_w"].sum() if x["_w"].sum() else None, include_groups=False)
-        for flag, label in (("encroachment", "Encroachment"), ("drying", "Drying")):
+        for flag, label in (("conversion", "Conversion"), ("encroachment", "Encroachment"), ("drying", "Drying"),
+                            ("edge", "Edge clear-cut"), ("water", "Open water")):
             fl = df[df["flags"].apply(lambda v: isinstance(v, list) and flag in v)]
             out[f"{label} (% area)"] = (fl.groupby(["NMD code", "NMD type"])["Area (ha)"].sum()
                                         / out["Area (ha)"] * 100).fillna(0)
     out = out.reset_index().sort_values("Area (ha)", ascending=False)
     fmt = {"Area (ha)": "{:,.0f}", "Mean ΔNDVI": "{:+.3f}", "Mean ΔNDMI": "{:+.3f}",
-           "Encroachment (% area)": "{:.0f}%", "Drying (% area)": "{:.0f}%"}
+           "Encroachment (% area)": "{:.0f}%", "Drying (% area)": "{:.0f}%", "Conversion (% area)": "{:.0f}%",
+           "Edge clear-cut (% area)": "{:.0f}%", "Open water (% area)": "{:.0f}%"}
     st.dataframe(out.style.format({k: v for k, v in fmt.items() if k in out.columns}, na_rep="–"),
                  hide_index=True, width="stretch")
     out["color"] = out["NMD code"].map(nmd_color)
@@ -346,18 +359,28 @@ def _object_detail(real: dict, df: pd.DataFrame):
     obj = st.selectbox("Object", list(labels), format_func=labels.get, key="wcso_detail_obj")
     row = df[df["Object"] == obj].iloc[0]
     st.caption(f"Flags: {row['Flags']} · usable summers: {row['Usable summers']} of 8")
+    st.caption(f"Evidence: {row.get('Evidence', '–')}" + (
+        f" · edge loss {row['Edge loss %']:.1f}% of the ring" if pd.notna(row.get("Edge loss %")) else ""))
     sf = series_frame(real["change"]["series"], obj)
     if sf.empty:
-        st.info("No clear Sentinel-2 observations for this object.")
+        st.info("No satellite values for this object.")
         return
-    base = alt.Chart(sf).encode(x=alt.X("Year:O", axis=alt.Axis(labelAngle=0)), color=alt.Color("Index:N", scale=alt.Scale(
-        domain=["NDVI", "NDMI"], range=["#1f5c45", "#2e6fa8"])))
-    line = base.mark_line().encode(y=alt.Y("Value:Q", title="Summer median"))
-    pts = base.mark_point(filled=True, size=70).encode(
-        y="Value:Q", opacity=alt.condition("datum.Usable", alt.value(1), alt.value(0.3)),
-        tooltip=["Year", "Index", alt.Tooltip("Value:Q", format=".3f"), alt.Tooltip("Clear obs:Q", format=".1f")])
-    st.altair_chart(line + pts, width="stretch")
-    st.caption("Faded points: summers with too few clear observations (left out of the trend).")
+    panels = [("Sentinel-2 summer median", ["NDVI", "NDMI"], ["#1f5c45", "#2e6fa8"]),
+              ("Dynamic World summer share", ["Converted (DW)", "Trees (DW)", "Water (DW)"],
+               ["#b03a2e", "#4f7f3a", "#2e86c1"]),
+              ("Sentinel-1 VV backscatter (dB)", ["VV (dB)"], ["#6c5b7b"])]
+    for title, keys, colors in panels:
+        part = sf[sf["Index"].isin(keys)]
+        if part.empty:
+            continue
+        base = alt.Chart(part).encode(x=alt.X("Year:O", title=None, axis=alt.Axis(labelAngle=0)), color=alt.Color(
+            "Index:N", scale=alt.Scale(domain=keys, range=colors), legend=alt.Legend(orient="right", title=None)))
+        line = base.mark_line().encode(y=alt.Y("Value:Q", title=None, scale=alt.Scale(zero=False)))
+        pts = base.mark_point(filled=True, size=60).encode(
+            y="Value:Q", opacity=alt.condition("datum.Usable", alt.value(1), alt.value(0.3)),
+            tooltip=["Year", "Index", alt.Tooltip("Value:Q", format=".3f")])
+        st.altair_chart((line + pts).properties(height=230, title=title), width="stretch")
+    st.caption("Faded points: summers with too few clear Sentinel-2 observations (left out of the NDVI/NDMI trend).")
 
 
 LIVE_METHOD_MD = """
@@ -366,12 +389,19 @@ Engine into connected patches of the *same* code (8-connected, 10 m, SWEREF 99 T
 with a single vegetation type. Patches below the minimum size are dropped; the largest are kept up to the object
 limit. These are *derived* objects, not an inventory.
 
-**Change (live).** For each summer 2019–2026, Sentinel-2 L2A scenes in the chosen months are masked with Cloud
-Score+ (cs_cdf ≥ 0.60) and the SCL snow and shadow classes, and the median NDVI and NDMI are averaged over each
-object. A summer counts if the object averages at least 2 clear observations. Per object: Sen's slope across the
-usable summers, and 2019–20 against 2025–26. *Encroachment*: NDVI slope and ΔNDVI both above threshold.
-*Drying*: NDMI slope and ΔNDMI both below threshold. Fewer usable summers than the minimum → *Check data*.
-Dynamic World conversion, Sentinel-1 wetness, open water and Hansen edge clear-cuts are added next.
+**Change (live).** For each summer 2019–2026, in the chosen months, four sources are read per object in Earth
+Engine, side by side:
+- *Sentinel-2 L2A*, masked with Cloud Score+ (cs_cdf ≥ 0.60) and the SCL snow and shadow classes: median NDVI and
+  NDMI. A summer counts if the object averages at least 2 clear observations.
+- *Dynamic World*: mean probability of trees + crops + built-up (the "converted" share), trees, and water.
+- *Sentinel-1* IW VV backscatter (dB), as support for drying.
+- *Hansen Global Forest Change 2024*: share of a ring round the object (width set in step 3) cleared 2019–2024.
+
+Per object and variable: Sen's slope across the years, and 2019–20 against 2025–26. A flag needs both to agree.
+**Conversion (3)**: converted share up by ≥ the threshold. **Drying (2)**: NDMI down; marked "optical + radar"
+when VV also falls. **Encroachment (2)**: NDVI up, or Dynamic World trees up. **Edge clear-cut (2)**: ring loss
+≥ the threshold. **Open-water change (1)**: water share changed either way. Score ≥ 4 High, 2–3 Medium, 1 Low.
+Too few clear Sentinel-2 summers and no other flag → *Check data*.
 
 ---
 """

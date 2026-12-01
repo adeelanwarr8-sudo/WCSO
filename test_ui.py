@@ -257,10 +257,14 @@ def test_without_ee_run_still_shows_labelled_examples():
 
 
 # ------------------------------------------------------------------ step 3a: Sentinel-2 change (stand-in)
-def _fake_change(objects_geojson, months, years):
-    s = {1: {y: {"ndvi": 0.50 + 0.012 * (y - 2019), "ndmi": 0.20 - 0.012 * (y - 2019), "nobs": 6} for y in years},
-         2: {y: {"ndvi": 0.60, "ndmi": 0.25, "nobs": (6 if y < 2022 else 0)} for y in years}}
-    return {"series": s, "seconds": 12.0}
+def _fake_change(objects_geojson, months, years, ring_m=100, use_s1=True):
+    s = {1: {y: {"ndvi": 0.50 + 0.012 * (y - 2019), "ndmi": 0.20 - 0.012 * (y - 2019), "nobs": 6,
+                 "conv": 0.10 + 0.01 * (y - 2019), "trees": 0.1, "water": 0.05, "vv": -12 - 0.2 * (y - 2019)}
+             for y in years},
+         2: {y: {"ndvi": 0.60, "ndmi": 0.25, "nobs": (6 if y < 2022 else 0), "conv": 0.1, "trees": 0.1,
+                 "water": 0.05, "vv": -12} for y in years}}
+    return {"series": s, "edge": {1: 0.01, 2: 0.0}, "errors": {}, "ring_m": ring_m, "s1": use_s1,
+            "seconds": {"s2": 20.0, "dw": 15.0, "edge": 3.0, "s1": 9.0, "total": 21.0}}
 
 
 def _ranked(at):
@@ -275,7 +279,7 @@ def _ranked(at):
 def _run_live(monkeypatch):
     import wcso_ee
     _connected(monkeypatch)
-    monkeypatch.setattr(wcso_ee, "change_series", _fake_change)
+    monkeypatch.setattr(wcso_ee, "screen_objects", _fake_change)
     at = _new()
     at.session_state["wcso_map"] = {"all_drawings": [_rect(13.90, 57.25, 14.00, 57.33)]}
     at.run()
@@ -288,9 +292,11 @@ def _run_live(monkeypatch):
 def test_change_analysis_ranks_objects(monkeypatch):
     at = _run_live(monkeypatch)
     assert [t.label for t in at.tabs] == ["Ranked objects", "Change by vegetation type", "Object detail", "Method"]
-    assert any("Live · Sentinel-2 change 2019–2026" in m.value for m in at.markdown)
+    assert any("Live · change 2019–2026" in m.value and "Dynamic World" in m.value for m in at.markdown)
     table = _ranked(at)
     assert list(table["Priority"])[:2] == ["High", "Check data"]
+    top = table.iloc[0]
+    assert top["Score"] == 7 and "Conversion" in top["Flags"] and top["Evidence"].startswith("NDVI; optical + radar")
     assert at.segmented_control(key="wcso_colour_by").value == "Vegetation type"
 
 
@@ -298,7 +304,7 @@ def test_thresholds_apply_without_rerunning_earth_engine(monkeypatch):
     calls = []
     at = _run_live(monkeypatch)
     import wcso_ee
-    monkeypatch.setattr(wcso_ee, "change_series", lambda *a: calls.append(1) or _fake_change(*a))
+    monkeypatch.setattr(wcso_ee, "screen_objects", lambda *a: calls.append(1) or _fake_change(*a))
     at.number_input(key="wcso_t3").set_value(0.05).run()          # NDVI slope threshold far above the trend
     table = _ranked(at)
     assert "Encroachment" not in " ".join(table["Flags"].astype(str))
@@ -313,3 +319,32 @@ def test_colour_by_vegetation_type_and_object_detail(monkeypatch):
     assert any("Follow-up priority" in m.value for m in at.markdown)
     at.selectbox(key="wcso_detail_obj").set_value(2).run()
     assert any("usable summers: 3 of 8" in c.value for c in at.caption)
+    assert len(at.get("vega_lite_chart")) >= 3           # Sentinel-2, Dynamic World (and Sentinel-1) panels
+
+
+
+# ------------------------------------------------------------------ phase 1: scoring with all five flags
+def test_all_five_flags_and_priorities():
+    from wcso_change import analyse
+    from wcso_config import DEFAULT_THRESHOLDS as T
+    Y = range(2019, 2027)
+
+    def obj(**kw):
+        base = {"ndvi": .6, "ndmi": .25, "nobs": 5, "conv": .1, "trees": .1, "water": .05, "vv": -12}
+        return {y: {k: (v(y) if callable(v) else v) for k, v in {**base, **kw}.items()} for y in Y}
+    s = {1: obj(conv=lambda y: .1 + .01 * (y - 2019)),                       # conversion 3 -> Medium
+         2: obj(water=lambda y: .05 + .012 * (y - 2019)),                    # water 1 -> Low
+         3: obj(),                                                           # edge 2 -> Medium
+         4: obj(ndmi=lambda y: .25 - .012 * (y - 2019), vv=lambda y: -12 - .2 * (y - 2019),
+                conv=lambda y: .1 + .01 * (y - 2019)),                       # drying 2 + conversion 3 -> High
+         5: obj(trees=lambda y: .1 + .02 * (y - 2019)),                      # encroachment via DW trees
+         6: obj(vv=lambda y: -12 - .2 * (y - 2019)),                         # radar alone: note, no flag
+         7: obj()}                                                           # nothing -> None
+    df = analyse(s, T, {3: .08}).set_index("Object")
+    assert df.loc[1, "Flags"] == "Conversion" and df.loc[1, "Priority"] == "Medium"
+    assert df.loc[2, "Priority"] == "Low"
+    assert df.loc[3, "Flags"] == "Edge clear-cut"
+    assert df.loc[4, "Priority"] == "High" and "optical + radar" in df.loc[4, "Evidence"]
+    assert df.loc[5, "Flags"] == "Encroachment" and df.loc[5, "Evidence"] == "DW trees"
+    assert df.loc[6, "Score"] == 0 and "radar suggests drying" in df.loc[6, "Evidence"]
+    assert df.loc[7, "Priority"] == "None"

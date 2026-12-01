@@ -64,7 +64,7 @@ if reset:
 
 
 def run_settings(o: dict, p: dict) -> tuple:
-    return (o["min_ha"], o["max_n"], tuple(p["months"]))
+    return (o["min_ha"], o["max_n"], tuple(p["months"]), int(p["edge_m"]), bool(p["s1"]))
 
 
 def geom_key(a: dict) -> str | None:
@@ -87,9 +87,11 @@ if run:
                                           int(objects["max_n"]))
         if real.get("geojson", {}).get("features"):
             n = len(real["geojson"]["features"])
-            with st.spinner(f"Sentinel-2 summers 2019–2026 for {n} objects (Earth Engine, usually under a minute)…"):
-                real["change"] = wcso_ee.change_series(json.dumps(real["geojson"], sort_keys=True),
-                                                       tuple(periods["months"]), tuple(ANALYSIS_YEARS))
+            with st.spinner(f"Sentinel-2, Dynamic World, Sentinel-1 and forest loss 2019–2026 for {n} objects "
+                            "(Earth Engine, side by side; usually under a minute)…"):
+                real["change"] = wcso_ee.screen_objects(
+                    json.dumps(real["geojson"], sort_keys=True), tuple(periods["months"]), tuple(ANALYSIS_YEARS),
+                    int(periods["edge_m"]), bool(periods["s1"]))
         st.session_state[f"{P}real"] = {**real, "geom_key": geom_key(area),
                                          "settings": run_settings(objects, periods)}
     else:
@@ -112,7 +114,7 @@ else:
 
 with right:
     if real and stale:
-        st.info("The study area, object settings or season changed since the last run. "
+        st.info("The study area, object settings, season, edge ring or Sentinel-1 choice changed since the last run. "
                 "Press **▶ Run screening** again.")
     elif real and "error" in real:
         st.error(f"Finding mire objects failed: {real['error']}")
@@ -126,7 +128,7 @@ with right:
             st.warning("No NMD2023 open-wetland patch in this area reaches the minimum size. "
                        "Lower the minimum size in step 2 or choose another area.")
         elif "error" in (real.get("change") or {}):
-            st.error(f"Sentinel-2 change analysis failed: {real['change']['error']}")
+            st.error(f"The change analysis failed: {real['change']['error']}")
     elif has_results:
         df = ranked_objects()
         results.kpi_row(df)

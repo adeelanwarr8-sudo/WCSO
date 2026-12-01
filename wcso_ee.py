@@ -225,30 +225,134 @@ def _summer_bands(aoi, year: int, months: tuple):
     return ee.Image(ee.Algorithms.If(col.size().gt(0), med.addBands(nobs), empty))
 
 
-@st.cache_data(ttl=12 * 3600, show_spinner=False, max_entries=50)
-def change_series(objects_geojson: str, months: tuple, years: tuple) -> dict:
-    """Yearly summer NDVI, NDMI and clear-observation count per object, 2019–2026, in ONE Earth Engine request.
+DW = "GOOGLE/DYNAMICWORLD/V1"
+S1 = "COPERNICUS/S1_GRD"
+HANSEN = "UMD/hansen/global_forest_change_2024_v1_12"
+HANSEN_FIRST, HANSEN_LAST = 2019, 2024
 
-    objects_geojson: FeatureCollection string with properties.object. Returns
-    {"series": {object: {year: {"ndvi", "ndmi", "nobs"}}}, "seconds": ..} or {"error": ..}.
-    """
+
+def _month_filter(months: tuple):
     import ee
+    return ee.Filter.Or(*[ee.Filter.calendarRange(m, m, "month") for m in months]) \
+        if len(months) > 1 else ee.Filter.calendarRange(months[0], months[0], "month")
+
+
+def _objects_fc(fc_in: dict):
+    import ee
+    return ee.FeatureCollection([
+        ee.Feature(ee.Geometry(f["geometry"], "EPSG:4326", False), {"object": f["properties"]["object"]})
+        for f in fc_in["features"]])
+
+
+def _dw_year(aoi, year: int, months: tuple):
+    """Dynamic World summer mean probabilities: converted (trees + crops + built), trees, water."""
+    import ee
+    col = (ee.ImageCollection(DW).filterBounds(aoi).filterDate(f"{year}-01-01", f"{year + 1}-01-01")
+           .filter(_month_filter(months)))
+    y = str(year)
+    m = col.select(["trees", "crops", "built", "water"]).mean()
+    img = (m.select("trees").add(m.select("crops")).add(m.select("built")).rename(f"conv_{y}")
+           .addBands(m.select("trees").rename(f"trees_{y}")).addBands(m.select("water").rename(f"water_{y}")))
+    empty = ee.Image.constant([0, 0, 0]).rename([f"conv_{y}", f"trees_{y}", f"water_{y}"]).updateMask(0)
+    return ee.Image(ee.Algorithms.If(col.size().gt(0), img, empty))
+
+
+def _s1_year(aoi, year: int, months: tuple):
+    """Sentinel-1 IW VV summer mean backscatter (dB)."""
+    import ee
+    col = (ee.ImageCollection(S1).filterBounds(aoi).filterDate(f"{year}-01-01", f"{year + 1}-01-01")
+           .filter(_month_filter(months)).filter(ee.Filter.eq("instrumentMode", "IW"))
+           .filter(ee.Filter.listContains("transmitterReceiverPolarisation", "VV")).select("VV"))
+    y = str(year)
+    empty = ee.Image.constant(0).rename(f"vv_{y}").updateMask(0)
+    return ee.Image(ee.Algorithms.If(col.size().gt(0), col.mean().rename(f"vv_{y}"), empty))
+
+
+def _rows(fc) -> dict:
+    """{object: properties} from a reduceRegions result, geometry dropped before download."""
+    import ee
+    rows = _features(fc.map(lambda f: ee.Feature(None, f.toDictionary())).getInfo())
+    return {int(r["properties"]["object"]): r["properties"] for r in rows}
+
+
+def _s2_rows(fc_in, months, years):
+    import ee
+    objs = _objects_fc(fc_in)
+    aoi = objs.geometry(10).bounds(10)
+    stack = ee.Image.cat([_summer_bands(aoi, y, months) for y in years])
+    return _rows(stack.reduceRegions(collection=objs, reducer=ee.Reducer.mean(), scale=10, crs=NMD_CRS,
+                                     tileScale=4))
+
+
+def _dw_rows(fc_in, months, years):
+    import ee
+    objs = _objects_fc(fc_in)
+    aoi = objs.geometry(10).bounds(10)
+    stack = ee.Image.cat([_dw_year(aoi, y, months) for y in years])
+    return _rows(stack.reduceRegions(collection=objs, reducer=ee.Reducer.mean(), scale=10, crs=NMD_CRS,
+                                     tileScale=4))
+
+
+def _s1_rows(fc_in, months, years):
+    import ee
+    objs = _objects_fc(fc_in)
+    aoi = objs.geometry(10).bounds(10)
+    stack = ee.Image.cat([_s1_year(aoi, y, months) for y in years])
+    return _rows(stack.reduceRegions(collection=objs, reducer=ee.Reducer.mean(), scale=10, crs=NMD_CRS,
+                                     tileScale=4))
+
+
+def _edge_rows(fc_in, ring_m: int):
+    """Share of the ring round each object (ring_m wide) cleared 2019–2024 (Hansen lossyear 19–24)."""
+    import ee
+    objs = _objects_fc(fc_in)
+    rings = objs.map(lambda f: f.setGeometry(
+        f.geometry().buffer(ring_m, 5).difference(f.geometry(), 5)))
+    ly = ee.Image(HANSEN).select("lossyear")
+    loss = ly.gte(HANSEN_FIRST - 2000).And(ly.lte(HANSEN_LAST - 2000)).unmask(0).rename("edge_loss")
+    return _rows(loss.reduceRegions(collection=rings, reducer=ee.Reducer.mean(), scale=30, crs=NMD_CRS,
+                                    tileScale=4))
+
+
+@st.cache_data(ttl=12 * 3600, show_spinner=False, max_entries=50)
+def screen_objects(objects_geojson: str, months: tuple, years: tuple, ring_m: int, use_s1: bool) -> dict:
+    """All indicators per object, the Earth Engine requests run side by side.
+
+    Returns {"series": {object: {year: {ndvi, ndmi, nobs, conv, trees, water, vv}}},
+             "edge": {object: share of ring cleared}, "seconds": {...}, "errors": {...}}.
+    Sentinel-2 is required; a failed Dynamic World, Sentinel-1 or Hansen request is reported and skipped.
+    """
+    from concurrent.futures import ThreadPoolExecutor
     t0 = time.time()
-    try:
-        fc_in = json.loads(objects_geojson)
-        objs = ee.FeatureCollection([
-            ee.Feature(ee.Geometry(f["geometry"], "EPSG:4326", False), {"object": f["properties"]["object"]})
-            for f in fc_in["features"]])
-        aoi = objs.geometry(10).bounds(10)
-        stack = ee.Image.cat([_summer_bands(aoi, y, months) for y in years])
-        stats = stack.reduceRegions(collection=objs, reducer=ee.Reducer.mean(), scale=10, crs=NMD_CRS, tileScale=4)
-        rows = _features(stats.map(lambda f: ee.Feature(None, f.toDictionary())).getInfo())
-        series = {}
-        for r in rows:
-            p = r.get("properties", {})
-            obj = int(p["object"])
-            series[obj] = {y: {"ndvi": p.get(f"ndvi_{y}"), "ndmi": p.get(f"ndmi_{y}"), "nobs": p.get(f"nobs_{y}")}
-                           for y in years}
-        return {"series": series, "seconds": time.time() - t0}
-    except Exception as exc:
-        return {"error": f"{type(exc).__name__}: {exc}"[:400], "seconds": time.time() - t0}
+    fc_in = json.loads(objects_geojson)
+    jobs = {"s2": (_s2_rows, (fc_in, months, years)), "dw": (_dw_rows, (fc_in, months, years)),
+            "edge": (_edge_rows, (fc_in, int(ring_m)))}
+    if use_s1:
+        jobs["s1"] = (_s1_rows, (fc_in, months, years))
+
+    def timed(fn, args):
+        t = time.time()
+        return fn(*args), time.time() - t
+
+    out, secs, errors = {}, {}, {}
+    with ThreadPoolExecutor(max_workers=len(jobs)) as ex:
+        futs = {k: ex.submit(timed, fn, args) for k, (fn, args) in jobs.items()}
+        for k, fut in futs.items():
+            try:
+                out[k], secs[k] = fut.result()
+            except Exception as exc:
+                errors[k] = f"{type(exc).__name__}: {exc}"[:300]
+    if "s2" not in out:
+        return {"error": errors.get("s2", "Sentinel-2 request failed"), "seconds": time.time() - t0}
+
+    series, edge = {}, {}
+    for obj, p in out["s2"].items():
+        dw = out.get("dw", {}).get(obj, {})
+        s1 = out.get("s1", {}).get(obj, {})
+        series[obj] = {y: {"ndvi": p.get(f"ndvi_{y}"), "ndmi": p.get(f"ndmi_{y}"), "nobs": p.get(f"nobs_{y}"),
+                           "conv": dw.get(f"conv_{y}"), "trees": dw.get(f"trees_{y}"),
+                           "water": dw.get(f"water_{y}"), "vv": s1.get(f"vv_{y}")} for y in years}
+        if "edge" in out and obj in out["edge"]:
+            edge[obj] = out["edge"][obj].get("edge_loss")
+    return {"series": series, "edge": edge, "seconds": {**secs, "total": time.time() - t0}, "errors": errors,
+            "ring_m": int(ring_m), "s1": bool(use_s1) and "s1" in out}
