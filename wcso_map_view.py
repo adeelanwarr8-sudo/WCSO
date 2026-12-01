@@ -72,7 +72,7 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
                                       "fillOpacity": 0.25},
             highlight_function=lambda f: {"weight": 4, "fillOpacity": 0.45},
             tooltip=folium.GeoJsonTooltip(fields=["object", "area_ha", "type", "code"],
-                                          aliases=["Object", "Area (ha)", "Dominant NMD type", "NMD code"]),
+                                          aliases=["Object", "Area (ha)", "NMD type", "NMD code"]),
         ).add_to(m)
     elif show_results:
         def obj_style(feat):

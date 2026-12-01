@@ -174,7 +174,7 @@ LIVE_BADGE = ('<span class="pill pill-ok" style="margin-left:0">Live · NMD2023 
 def objects_table(fc: dict) -> pd.DataFrame:
     rows = [f["properties"] for f in fc.get("features", [])]
     df = pd.DataFrame(rows, columns=["object", "area_ha", "type", "code"])
-    df = df.rename(columns={"object": "Object", "area_ha": "Area (ha)", "type": "Dominant NMD type",
+    df = df.rename(columns={"object": "Object", "area_ha": "Area (ha)", "type": "NMD type",
                             "code": "NMD code"})
     for c in ("NDVI trend /yr", "ΔNDVI", "ΔNDMI", "Priority"):
         df[c] = "–"
@@ -191,8 +191,8 @@ def live_kpis(real: dict):
     with cols[2]:
         kpi("Largest object", f"{df['Area (ha)'].max():,.0f} ha" if len(df) else "–")
     with cols[3]:
-        top = df.groupby("Dominant NMD type")["Area (ha)"].sum().sort_values(ascending=False)
-        kpi("Most common type", top.index[0] if len(top) else "–")
+        top = df.groupby("NMD type")["Area (ha)"].sum().sort_values(ascending=False)
+        kpi("Largest type by area", top.index[0] if len(top) else "–")
 
 
 def live_run_line(area: dict, objects: dict, real: dict):
@@ -221,25 +221,28 @@ def live_tabs(real: dict):
                            width="stretch")
     with t2:
         if len(df):
-            g = (df.groupby(["NMD code", "Dominant NMD type"])["Area (ha)"].agg(["count", "sum"]).reset_index()
+            g = (df.groupby(["NMD code", "NMD type"])["Area (ha)"].agg(["count", "sum"]).reset_index()
                  .rename(columns={"count": "Objects", "sum": "Area (ha)"}).sort_values("Area (ha)", ascending=False))
             st.dataframe(g, hide_index=True, width="stretch",
                          column_config={"Area (ha)": st.column_config.NumberColumn(format="%.0f")})
             chart = alt.Chart(g).mark_bar(color="#1f5c45").encode(
-                x=alt.X("Area (ha):Q"), y=alt.Y("Dominant NMD type:N", sort="-x", axis=alt.Axis(labelLimit=260)),
-                tooltip=["Dominant NMD type", "Objects", alt.Tooltip("Area (ha):Q", format=",.0f")])
+                x=alt.X("Area (ha):Q"), y=alt.Y("NMD type:N", sort="-x", axis=alt.Axis(labelLimit=260)),
+                tooltip=["NMD type", "Objects", alt.Tooltip("Area (ha):Q", format=",.0f")])
             st.altair_chart(chart, width="stretch")
-            st.caption("Each object counts under its dominant (most frequent) NMD type.")
+            st.caption("Each object is a patch of one NMD vegetation type, so this is the object-level basis "
+                       "for change by vegetation type.")
     with t3:
         st.markdown(LIVE_METHOD_MD)
         st.markdown(METHOD_MD)
 
 
 LIVE_METHOD_MD = """
-**Objects (live now).** Pixels with NMD2023 v2.1 open-wetland codes 200–228 inside the study area are joined into
-connected patches (8-connected, 10 m, SWEREF 99 TM) in Earth Engine. Each patch is one mire object with its area and
-dominant NMD type. Patches below the minimum size are dropped; the largest are kept up to the object limit. These are
-*derived* objects, not an inventory. Patches cut by the study-area edge are clipped.
+**Objects (live now).** Pixels with NMD2023 v2.1 open-wetland codes 200–228 inside the study area are grouped in
+Earth Engine into connected patches of the *same* code (8-connected, 10 m, SWEREF 99 TM). Each patch is one mire
+object with a single vegetation type, so a mire complex such as Store Mosse is split into its Fastmattemyr,
+Ristuvemyr, Mjukmattemyr … patches. Change on part of a large mire then stays visible, and change can be reported
+per vegetation type. Patches below the minimum size are dropped; the largest are kept up to the object limit. These
+are *derived* objects, not an inventory. Patches cut by the study-area edge are clipped.
 
 ---
 """
