@@ -227,8 +227,9 @@ def _summer_bands(aoi, year: int, months: tuple):
 
 DW = "GOOGLE/DYNAMICWORLD/V1"
 S1 = "COPERNICUS/S1_GRD"
-HANSEN = "UMD/hansen/global_forest_change_2024_v1_12"
-HANSEN_FIRST, HANSEN_LAST = 2019, 2024
+HANSEN = "UMD/hansen/global_forest_change_2025_v1_13"
+HANSEN_FIRST, HANSEN_LAST = 2019, 2025
+STATS_SCALE = 20       # m. Objects are ≥ 5 ha (≥ 125 pixels at 20 m); NDMI's B11 band is 20 m anyway.
 
 
 def _month_filter(months: tuple):
@@ -280,8 +281,8 @@ def _s2_rows(fc_in, months, years):
     objs = _objects_fc(fc_in)
     aoi = objs.geometry(10).bounds(10)
     stack = ee.Image.cat([_summer_bands(aoi, y, months) for y in years])
-    return _rows(stack.reduceRegions(collection=objs, reducer=ee.Reducer.mean(), scale=10, crs=NMD_CRS,
-                                     tileScale=4))
+    return _rows(stack.reduceRegions(collection=objs, reducer=ee.Reducer.mean(), scale=STATS_SCALE,
+                                     crs=NMD_CRS, tileScale=2))
 
 
 def _dw_rows(fc_in, months, years):
@@ -289,8 +290,8 @@ def _dw_rows(fc_in, months, years):
     objs = _objects_fc(fc_in)
     aoi = objs.geometry(10).bounds(10)
     stack = ee.Image.cat([_dw_year(aoi, y, months) for y in years])
-    return _rows(stack.reduceRegions(collection=objs, reducer=ee.Reducer.mean(), scale=10, crs=NMD_CRS,
-                                     tileScale=4))
+    return _rows(stack.reduceRegions(collection=objs, reducer=ee.Reducer.mean(), scale=STATS_SCALE,
+                                     crs=NMD_CRS, tileScale=2))
 
 
 def _s1_rows(fc_in, months, years):
@@ -298,20 +299,36 @@ def _s1_rows(fc_in, months, years):
     objs = _objects_fc(fc_in)
     aoi = objs.geometry(10).bounds(10)
     stack = ee.Image.cat([_s1_year(aoi, y, months) for y in years])
-    return _rows(stack.reduceRegions(collection=objs, reducer=ee.Reducer.mean(), scale=10, crs=NMD_CRS,
-                                     tileScale=4))
+    return _rows(stack.reduceRegions(collection=objs, reducer=ee.Reducer.mean(), scale=STATS_SCALE,
+                                     crs=NMD_CRS, tileScale=2))
 
 
 def _edge_rows(fc_in, ring_m: int):
-    """Share of the ring round each object (ring_m wide) cleared 2019–2024 (Hansen lossyear 19–24)."""
+    """Share of the ring round each object (ring_m wide) cleared 2019–2025 (Hansen lossyear 19–25).
+
+    Computed from totals rather than ring polygons (cutting the object out of its buffer is slow on complex mire
+    outlines): ring share = (loss in buffer − loss in object) / (pixels in buffer − pixels in object), at 30 m.
+    """
     import ee
     objs = _objects_fc(fc_in)
-    rings = objs.map(lambda f: f.setGeometry(
-        f.geometry().buffer(ring_m, 5).difference(f.geometry(), 5)))
+    bufs = objs.map(lambda f: f.setGeometry(f.geometry().simplify(10).buffer(ring_m, 10)))
     ly = ee.Image(HANSEN).select("lossyear")
-    loss = ly.gte(HANSEN_FIRST - 2000).And(ly.lte(HANSEN_LAST - 2000)).unmask(0).rename("edge_loss")
-    return _rows(loss.reduceRegions(collection=rings, reducer=ee.Reducer.mean(), scale=30, crs=NMD_CRS,
-                                    tileScale=4))
+    loss = ly.gte(HANSEN_FIRST - 2000).And(ly.lte(HANSEN_LAST - 2000)).unmask(0).rename("loss")
+    img = loss.addBands(ee.Image.constant(1).rename("px"))
+    both = (img.reduceRegions(collection=bufs, reducer=ee.Reducer.sum(), scale=30, crs=NMD_CRS)
+            .map(lambda f: f.set("ring", 1))
+            .merge(img.reduceRegions(collection=objs, reducer=ee.Reducer.sum(), scale=30, crs=NMD_CRS)))
+    rows = _features(both.map(lambda f: ee.Feature(None, f.toDictionary())).getInfo())
+    buf, obj = {}, {}
+    for r in rows:
+        p = r["properties"]
+        (buf if p.get("ring") == 1 else obj)[int(p["object"])] = p
+    out = {}
+    for k, b in buf.items():
+        o = obj.get(k, {})
+        px = (b.get("px") or 0) - (o.get("px") or 0)
+        out[k] = {"edge_loss": max(0.0, ((b.get("loss") or 0) - (o.get("loss") or 0)) / px) if px > 0 else None}
+    return out
 
 
 @st.cache_data(ttl=12 * 3600, show_spinner=False, max_entries=50)

@@ -23,7 +23,7 @@ All numbers in this version are **example data** and are labelled as such in the
 - **Years:** one summer composite per year, **2019–2026** (8 summers). 2018 is left out (extreme drought summer).
 - **Change:** trend across all 8 summers (Sen's slope) **and** start (2019–2020) vs end (2025–2026); a flag needs both.
 - **Season:** same months every year; July–August recommended in all zones.
-- **Forest loss:** Hansen Global Forest Change, loss up to 2024.
+- **Forest loss:** Hansen Global Forest Change, loss up to 2025.
 - **Study area:** 1–500 km² per run (to be confirmed by a timing test in step 2); up to 250 objects.
 - **Pilot domains:** Jönköping, Dalarna, Norrbotten (preview); chosen with the pilot buttons, not run as a whole.
 
@@ -81,7 +81,7 @@ Live so far:
 
 - **change 2019–2026** (phase 1): per object and summer, in four Earth Engine requests run side by side —
   Sentinel-2 NDVI/NDMI (Cloud Score+ masked), Dynamic World converted/trees/water shares, Sentinel-1 VV, and
-  Hansen forest loss 2019–2024 in a ring round each object. `wcso_change.py` turns them into five flags
+  Hansen forest loss 2019–2025 in a ring round each object. `wcso_change.py` turns them into five flags
   (Conversion 3, Drying 2, Encroachment 2, Edge clear-cut 2, Open-water change 1), each needing the 2019–2026
   trend and the 2019–20 → 2025–26 change to agree, and a priority (score ≥ 4 High, 2–3 Medium, 1 Low).
   Thresholds (step 4) are applied in the app, so changing them needs no new Earth Engine run.

@@ -26,7 +26,7 @@ few clear observations are skipped; fewer than 5 usable summers marks the object
 
 **Indicators per object.** NDVI, NDMI and open water (Sentinel-2, Cloud Score+ masked summer medians), tree
 probability and conversion (Dynamic World), VV wetness as supporting evidence (Sentinel-1), and edge clear-cuts
-(Hansen Global Forest Change, loss up to 2024).
+(Hansen Global Forest Change, loss up to 2025).
 
 **Flags and priority.** Encroachment, drying and edge clear-cut weigh 2, conversion 3 and open-water change 1.
 High ≥ 4 · Medium 2–3 · Low 1 · None 0.
@@ -70,7 +70,7 @@ def run_line(area: dict, periods: dict):
     st.markdown(
         f'<div class="runline">{"" if area["label"] == area["pilot"] else area["label"] + " · "}{area["pilot"]} pilot · '
         f'yearly {periods["years"][0]}–{periods["years"][-1]} · trend + {periods["base"][0]}–{periods["base"][1]} vs '
-        f'{periods["recent"][0]}–{periods["recent"][1]} · {months} · forest loss to 2024 · '
+        f'{periods["recent"][0]}–{periods["recent"][1]} · {months} · forest loss to 2025 · '
         f'<span class="example-badge">Example data</span></div>', unsafe_allow_html=True)
 
 
@@ -249,7 +249,9 @@ def live_run_line(area: dict, objects: dict, periods: dict, real: dict, df: pd.D
     secs = ch.get("seconds") if isinstance(ch.get("seconds"), dict) else {}
     timing = f"objects {real['seconds']:.1f} s"
     if secs:
-        timing += f" · indicators {secs.get('total', 0):.0f} s (run side by side)"
+        short = {"s2": "S2", "dw": "DW", "edge": "Hansen", "s1": "S1"}
+        parts = " / ".join(f"{short[k]} {secs[k]:.0f}" for k in ("s2", "dw", "edge", "s1") if k in secs)
+        timing += f" · indicators {secs.get('total', 0):.0f} s side by side ({parts} s)"
     sources = [SOURCE_NAMES[k] for k in ("s2", "dw", "edge", "s1") if k in secs]
     extra = f" · ring {ch.get('ring_m', periods.get('edge_m', 100))} m" if "edge" in secs else ""
     badges = LIVE_BADGE_OBJ + (LIVE_BADGE_CHG if has_change(df) else "")
@@ -289,7 +291,7 @@ def live_tabs(real: dict, df: pd.DataFrame):
         if change:
             st.caption("A flag needs the 2019–2026 trend and the 2019–20 → 2025–26 change to agree. Conversion (3) "
                        "and Open water (1): Dynamic World. Drying (2): NDMI, with Sentinel-1 VV as support. "
-                       "Encroachment (2): NDVI or Dynamic World trees. Edge clear-cut (2): Hansen loss 2019–2024 in "
+                       "Encroachment (2): NDVI or Dynamic World trees. Edge clear-cut (2): Hansen loss 2019–2025 in "
                        "the ring. Score ≥ 4 High, 2–3 Medium, 1 Low. Thresholds in step 4 apply at once.")
         else:
             st.caption("Change columns and priority are filled by the 2019–2026 Sentinel-2 analysis.")
@@ -392,10 +394,10 @@ limit. These are *derived* objects, not an inventory.
 **Change (live).** For each summer 2019–2026, in the chosen months, four sources are read per object in Earth
 Engine, side by side:
 - *Sentinel-2 L2A*, masked with Cloud Score+ (cs_cdf ≥ 0.60) and the SCL snow and shadow classes: median NDVI and
-  NDMI. A summer counts if the object averages at least 2 clear observations.
+  NDMI, averaged per object at 20 m. A summer counts if the object averages at least 2 clear observations.
 - *Dynamic World*: mean probability of trees + crops + built-up (the "converted" share), trees, and water.
 - *Sentinel-1* IW VV backscatter (dB), as support for drying.
-- *Hansen Global Forest Change 2024*: share of a ring round the object (width set in step 3) cleared 2019–2024.
+- *Hansen Global Forest Change 2025 (v1.13)*: share of a ring round the object (width set in step 3) cleared 2019–2025.
 
 Per object and variable: Sen's slope across the years, and 2019–20 against 2025–26. A flag needs both to agree.
 **Conversion (3)**: converted share up by ≥ the threshold. **Drying (2)**: NDMI down; marked "optical + radar"

@@ -2,7 +2,7 @@
 
 Input from wcso_ee.screen_objects:
     series: {object: {year: {ndvi, ndmi, nobs, conv, trees, water, vv}}}
-    edge:   {object: share of the ring round the object cleared 2019–2024}
+    edge:   {object: share of the ring round the object cleared 2019–2025}
 Per object and index: Sen's slope across usable summers, and start (mean of START_YEARS) vs end (mean of END_YEARS).
 A flag needs the trend AND the start-to-end change to agree (the slope must point the same way and reach the
 threshold spread over the 7 years). Too few usable Sentinel-2 summers -> "Check data".
@@ -11,7 +11,7 @@ Flags and weights (FLAGS in wcso_config):
     conversion 3     Dynamic World trees + crops + built share up by ≥ conv_min
     drying 2         NDMI down (≤ dndmi_max, slope ≤ ndmi_slope_max); Sentinel-1 VV down supports it
     encroachment 2   NDVI up (≥ dndvi_min, slope ≥ ndvi_slope_min), or Dynamic World trees up by ≥ dtrees_min
-    edge 2           ≥ edge_loss_min of the ring round the object cleared 2019–2024 (Hansen)
+    edge 2           ≥ edge_loss_min of the ring round the object cleared 2019–2025 (Hansen)
     water 1          Dynamic World water share changed by ≥ dwater_abs_min, either way
 Priority by score: High ≥ 4, Medium 2–3, Low 1, None 0.
 """

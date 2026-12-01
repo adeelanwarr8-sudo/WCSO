@@ -88,7 +88,7 @@ MAX_UPLOAD_MB = 50
 ANALYSIS_YEARS = list(range(2019, 2027))
 START_YEARS = (2019, 2020)
 END_YEARS = (2025, 2026)
-HANSEN_LAST_YEAR = 2024   # latest Global Forest Change release (v1.12)
+HANSEN_LAST_YEAR = 2025   # latest Global Forest Change release (v1.13)
 MIN_USABLE_YEARS = 5      # of 8 summers; fewer = "Check data"
 
 # ------------------------------------------------------------------ Earth Engine (step 2b)
