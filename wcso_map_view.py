@@ -11,6 +11,7 @@ from shapely.geometry import shape
 from streamlit_folium import st_folium
 
 from wcso_config import PILOTS, PRIORITY_COLORS
+from wcso_config import nmd_color
 from wcso_mock_data import example_objects_geojson
 
 DATA = Path(__file__).resolve().parent
@@ -66,11 +67,17 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
     ).add_to(m)
 
     if objects and objects.get("features"):
+        def type_style(f):
+            code = f["properties"].get("code")
+            col = nmd_color(code)
+            off_mire = code is not None and code > 220
+            return {"color": col, "weight": 2, "fillColor": col, "fillOpacity": 0.25 if off_mire else 0.45,
+                    "dashArray": "5 4" if off_mire else None}
+
         folium.GeoJson(
-            objects, name=f"Mire objects from NMD2023 ({len(objects['features'])})",
-            style_function=lambda f: {"color": OBJECT_COLOR, "weight": 2, "fillColor": OBJECT_COLOR,
-                                      "fillOpacity": 0.25},
-            highlight_function=lambda f: {"weight": 4, "fillOpacity": 0.45},
+            objects, name=f"Mire objects by NMD type ({len(objects['features'])})",
+            style_function=type_style,
+            highlight_function=lambda f: {"weight": 4, "fillOpacity": 0.7},
             tooltip=folium.GeoJsonTooltip(fields=["object", "area_ha", "type", "code"],
                                           aliases=["Object", "Area (ha)", "NMD type", "NMD code"]),
         ).add_to(m)

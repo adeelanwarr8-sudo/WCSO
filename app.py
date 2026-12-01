@@ -133,8 +133,7 @@ with right:
                    aoi=map_aoi, aoi_clipped=map_clipped, objects=real["geojson"] if live else None, key=MAP_KEY)
     with lc:
         if live:
-            st.markdown('<div class="legend"><b>Mire objects</b><div><span class="sw" style="background:#38d9c0">'
-                        '</span>NMD2023 wetland patch</div></div>', unsafe_allow_html=True)
+            results.type_legend(real["geojson"])
             st.caption("Priority colours appear after the change analysis (next step).")
         else:
             priority_legend()

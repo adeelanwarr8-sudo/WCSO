@@ -105,3 +105,25 @@ NMD_WETLAND_NAMES = {200: ("Öppen våtmark, ingen vegetationstyp", "Open wetlan
 for _c, (_sv, _en) in VEG_CLASSES.items():
     NMD_WETLAND_NAMES[_c] = (_sv, _en)
     NMD_WETLAND_NAMES[_c + 10] = (_sv + " (ej på myr)", _en + " type, not on mire")
+
+# Map colours per NMD open-wetland type (chosen to stand out on aerial imagery and stay apart from each other).
+# 22x "not on mire" codes use the colour of their 21x type with a dashed outline.
+NMD_TYPE_COLORS = {
+    200: "#e9e9e9",   # open wetland, no vegetation type
+    211: "#c98b2b",   # Buskmyr
+    212: "#b25fd0",   # Ristuvemyr
+    213: "#35c4dc",   # Fastmattemyr, mager
+    214: "#2c7fd6",   # Fastmattemyr, frodig
+    215: "#78d24a",   # Sumpkärr
+    216: "#f4d03f",   # Mjukmattemyr
+    217: "#ff7a66",   # Lösbottenmyr
+    218: "#9aa5a0",   # Övrig öppen myr
+}
+
+
+def nmd_color(code) -> str:
+    try:
+        c = int(code)
+    except (TypeError, ValueError):
+        return "#38d9c0"
+    return NMD_TYPE_COLORS.get(c if c < 220 or c == 200 else c - 10, "#38d9c0")

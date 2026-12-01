@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 import wcso_mock_data as md
-from wcso_config import MONTHS, PRIORITY_COLORS, PRIORITY_ORDER
+from wcso_config import MONTHS, NMD_WETLAND_NAMES, PRIORITY_COLORS, PRIORITY_ORDER, nmd_color
 from wcso_styles import kpi
 
 METHOD_MD = """
@@ -225,8 +225,10 @@ def live_tabs(real: dict):
                  .rename(columns={"count": "Objects", "sum": "Area (ha)"}).sort_values("Area (ha)", ascending=False))
             st.dataframe(g, hide_index=True, width="stretch",
                          column_config={"Area (ha)": st.column_config.NumberColumn(format="%.0f")})
-            chart = alt.Chart(g).mark_bar(color="#1f5c45").encode(
+            g["color"] = g["NMD code"].map(nmd_color)
+            chart = alt.Chart(g).mark_bar().encode(
                 x=alt.X("Area (ha):Q"), y=alt.Y("NMD type:N", sort="-x", axis=alt.Axis(labelLimit=260)),
+                color=alt.Color("color:N", scale=None),
                 tooltip=["NMD type", "Objects", alt.Tooltip("Area (ha):Q", format=",.0f")])
             st.altair_chart(chart, width="stretch")
             st.caption("Each object is a patch of one NMD vegetation type, so this is the object-level basis "
@@ -246,3 +248,23 @@ are *derived* objects, not an inventory. Patches cut by the study-area edge are 
 
 ---
 """
+
+
+def type_legend(fc: dict):
+    """Map legend: the NMD types present in the result, with colour and total area."""
+    totals = {}
+    for f in fc.get("features", []):
+        p = f["properties"]
+        totals[p["code"]] = totals.get(p["code"], 0) + p["area_ha"]
+    rows = []
+    for code, ha in sorted(totals.items(), key=lambda kv: -kv[1]):
+        col = nmd_color(code)
+        name = NMD_WETLAND_NAMES.get(code, (str(code), ""))[0]
+        border = f"2px dashed {col}" if code > 220 else f"2px solid {col}"
+        bg = "transparent" if code > 220 else col
+        rows.append(f'<div class="lg-row"><span class="sw" style="background:{bg};border:{border}"></span>'
+                    f'<span>{name}<br><span class="lg-ha">{code} · {ha:,.0f} ha</span></span></div>')
+    st.markdown('<div class="legend"><b>NMD vegetation type</b>' + "".join(rows) + "</div>",
+                unsafe_allow_html=True)
+    if any(c > 220 for c in totals):
+        st.caption("Dashed: the same type outside a mire (ej på myr).")
