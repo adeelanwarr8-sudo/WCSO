@@ -71,13 +71,13 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
             code = f["properties"].get("code")
             col = nmd_color(code)
             off_mire = code is not None and code > 220
-            return {"color": col, "weight": 2, "fillColor": col, "fillOpacity": 0.25 if off_mire else 0.45,
-                    "dashArray": "5 4" if off_mire else None}
+            # No outline: neighbouring types meet edge to edge like a continuous vegetation map
+            return {"stroke": False, "weight": 0, "fillColor": col, "fillOpacity": 0.3 if off_mire else 0.6}
 
         folium.GeoJson(
             objects, name=f"Mire objects by NMD type ({len(objects['features'])})",
             style_function=type_style,
-            highlight_function=lambda f: {"weight": 4, "fillOpacity": 0.7},
+            highlight_function=lambda f: {"stroke": True, "color": "#ffffff", "weight": 2, "fillOpacity": 0.8},
             tooltip=folium.GeoJsonTooltip(fields=["object", "area_ha", "type", "code"],
                                           aliases=["Object", "Area (ha)", "NMD type", "NMD code"]),
         ).add_to(m)

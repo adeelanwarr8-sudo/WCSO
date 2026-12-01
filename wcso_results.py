@@ -260,11 +260,10 @@ def type_legend(fc: dict):
     for code, ha in sorted(totals.items(), key=lambda kv: -kv[1]):
         col = nmd_color(code)
         name = NMD_WETLAND_NAMES.get(code, (str(code), ""))[0]
-        border = f"2px dashed {col}" if code > 220 else f"2px solid {col}"
-        bg = "transparent" if code > 220 else col
-        rows.append(f'<div class="lg-row"><span class="sw" style="background:{bg};border:{border}"></span>'
+        alpha = 0.45 if code > 220 else 1.0
+        rows.append(f'<div class="lg-row"><span class="sw" style="background:{col};opacity:{alpha}"></span>'
                     f'<span>{name}<br><span class="lg-ha">{code} · {ha:,.0f} ha</span></span></div>')
     st.markdown('<div class="legend"><b>NMD vegetation type</b>' + "".join(rows) + "</div>",
                 unsafe_allow_html=True)
     if any(c > 220 for c in totals):
-        st.caption("Dashed: the same type outside a mire (ej på myr).")
+        st.caption("Paler shade: the same type outside a mire (ej på myr).")
