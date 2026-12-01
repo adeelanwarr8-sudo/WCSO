@@ -193,3 +193,62 @@ def derive_objects(county: str, geojson_geometry: str, min_ha: float, max_n: int
                 "seconds": time.time() - t0}
     except Exception as exc:
         return {"error": f"{type(exc).__name__}: {exc}"[:400], "seconds": time.time() - t0}
+
+
+S2 = "COPERNICUS/S2_SR_HARMONIZED"
+CSP = "GOOGLE/CLOUD_SCORE_PLUS/V1/S2_HARMONIZED"
+CS_CLEAR = 0.60        # Cloud Score+ cs_cdf threshold (clear if ≥ 0.60)
+
+
+def _summer_bands(aoi, year: int, months: tuple):
+    """NDVI and NDMI medians and the clear-observation count for one summer (Sentinel-2, Cloud Score+ masked)."""
+    import ee
+    month_filter = ee.Filter.Or(*[ee.Filter.calendarRange(m, m, "month") for m in months]) \
+        if len(months) > 1 else ee.Filter.calendarRange(months[0], months[0], "month")
+    col = (ee.ImageCollection(S2).filterBounds(aoi).filterDate(f"{year}-01-01", f"{year + 1}-01-01")
+           .filter(month_filter).filter(ee.Filter.lt("CLOUDY_PIXEL_PERCENTAGE", 90))
+           .linkCollection(ee.ImageCollection(CSP), ["cs_cdf"]))
+
+    def prep(img):
+        scl = img.select("SCL")
+        clear = img.select("cs_cdf").gte(CS_CLEAR).And(scl.neq(11)).And(scl.neq(3))   # no snow, no shadow
+        r = img.updateMask(clear)
+        return (r.normalizedDifference(["B8", "B4"]).rename("ndvi")
+                .addBands(r.normalizedDifference(["B8", "B11"]).rename("ndmi")))
+
+    idx = col.map(prep)
+    y = str(year)
+    med = idx.median().rename([f"ndvi_{y}", f"ndmi_{y}"])
+    nobs = idx.select("ndvi").count().rename(f"nobs_{y}")
+    # Years without any scene still return all bands (masked), so the band list stays fixed
+    empty = ee.Image.constant([0, 0, 0]).rename([f"ndvi_{y}", f"ndmi_{y}", f"nobs_{y}"]).updateMask(0)
+    return ee.Image(ee.Algorithms.If(col.size().gt(0), med.addBands(nobs), empty))
+
+
+@st.cache_data(ttl=12 * 3600, show_spinner=False, max_entries=50)
+def change_series(objects_geojson: str, months: tuple, years: tuple) -> dict:
+    """Yearly summer NDVI, NDMI and clear-observation count per object, 2019–2026, in ONE Earth Engine request.
+
+    objects_geojson: FeatureCollection string with properties.object. Returns
+    {"series": {object: {year: {"ndvi", "ndmi", "nobs"}}}, "seconds": ..} or {"error": ..}.
+    """
+    import ee
+    t0 = time.time()
+    try:
+        fc_in = json.loads(objects_geojson)
+        objs = ee.FeatureCollection([
+            ee.Feature(ee.Geometry(f["geometry"], "EPSG:4326", False), {"object": f["properties"]["object"]})
+            for f in fc_in["features"]])
+        aoi = objs.geometry(10).bounds(10)
+        stack = ee.Image.cat([_summer_bands(aoi, y, months) for y in years])
+        stats = stack.reduceRegions(collection=objs, reducer=ee.Reducer.mean(), scale=10, crs=NMD_CRS, tileScale=4)
+        rows = _features(stats.map(lambda f: ee.Feature(None, f.toDictionary())).getInfo())
+        series = {}
+        for r in rows:
+            p = r.get("properties", {})
+            obj = int(p["object"])
+            series[obj] = {y: {"ndvi": p.get(f"ndvi_{y}"), "ndmi": p.get(f"ndmi_{y}"), "nobs": p.get(f"nobs_{y}")}
+                           for y in years}
+        return {"series": series, "seconds": time.time() - t0}
+    except Exception as exc:
+        return {"error": f"{type(exc).__name__}: {exc}"[:400], "seconds": time.time() - t0}

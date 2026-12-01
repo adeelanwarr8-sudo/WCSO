@@ -166,85 +166,212 @@ def tabs(df: pd.DataFrame):
         st.markdown(METHOD_MD)
 
 
-# ------------------------------------------------------------------ live NMD objects (before the change analysis)
-LIVE_BADGE = ('<span class="pill pill-ok" style="margin-left:0">Live · NMD2023 objects</span> '
-              '<span class="pill pill-off">Change analysis: next step</span>')
+# ------------------------------------------------------------------ live NMD objects and change analysis
+LIVE_BADGE_OBJ = '<span class="pill pill-ok" style="margin-left:0">Live · NMD2023 objects</span> '
+LIVE_BADGE_CHG = '<span class="pill pill-ok">Live · Sentinel-2 change 2019–2026</span> '
+NEXT_BADGE = '<span class="pill pill-off">Next: Dynamic World, Sentinel-1, forest loss</span>'
+
+CHANGE_COLS = ["NDVI trend /yr", "ΔNDVI", "NDMI trend /yr", "ΔNDMI", "Usable summers"]
 
 
-def objects_table(fc: dict) -> pd.DataFrame:
-    rows = [f["properties"] for f in fc.get("features", [])]
-    df = pd.DataFrame(rows, columns=["object", "area_ha", "type", "code"])
-    df = df.rename(columns={"object": "Object", "area_ha": "Area (ha)", "type": "NMD type",
-                            "code": "NMD code"})
-    for c in ("NDVI trend /yr", "ΔNDVI", "ΔNDMI", "Priority"):
+def live_frame(real: dict, thresholds: dict) -> pd.DataFrame:
+    """Objects table, joined with the change analysis when it is there (thresholds are applied here, live)."""
+    rows = [f["properties"] for f in real["geojson"].get("features", [])]
+    df = pd.DataFrame(rows, columns=["object", "area_ha", "type", "code"]).rename(
+        columns={"object": "Object", "area_ha": "Area (ha)", "type": "NMD type", "code": "NMD code"})
+    ch = real.get("change") or {}
+    if "series" in ch and len(df):
+        from wcso_change import analyse
+        a = analyse(ch["series"], thresholds)
+        if len(a):
+            df = df.merge(a, on="Object", how="left")
+            order = {p: i for i, p in enumerate(PRIORITY_ORDER)}
+            df["_o"] = df["Priority"].map(order)
+            df = df.sort_values(["_o", "Score", "Area (ha)"], ascending=[True, False, False]).drop(columns="_o")
+            return df
+    for c in ("Priority", "Flags", *CHANGE_COLS):
         df[c] = "–"
     return df
 
 
-def live_kpis(real: dict):
-    df = objects_table(real["geojson"])
+def has_change(df: pd.DataFrame) -> bool:
+    return "Score" in df.columns
+
+
+def coloured_geojson(real: dict, df: pd.DataFrame) -> dict:
+    """Copy of the objects GeoJSON with priority and flags added for map styling and tooltips."""
+    info = df.set_index("Object")[["Priority", "Flags"]].to_dict("index") if len(df) else {}
+    feats = []
+    for f in real["geojson"].get("features", []):
+        p = dict(f["properties"])
+        i = info.get(p["object"], {})
+        p["priority"] = i.get("Priority", "–")
+        p["flags"] = i.get("Flags", "–")
+        feats.append({**f, "properties": p})
+    return {"type": "FeatureCollection", "features": feats}
+
+
+def live_kpis(real: dict, df: pd.DataFrame):
+    n = len(df)
+    shown = f"{n}" + (f" of {real['n_found']}" if real["n_found"] > n else "")
+    if has_change(df):
+        counts = df["Priority"].value_counts()
+        flagged = df.loc[df["Score"] > 0, "Area (ha)"].sum()
+        cols = st.columns(5)
+        with cols[0]:
+            kpi("Mire objects", shown)
+        with cols[1]:
+            kpi("High", f"{counts.get('High', 0)}", PRIORITY_COLORS["High"])
+        with cols[2]:
+            kpi("Medium", f"{counts.get('Medium', 0)}", PRIORITY_COLORS["Medium"])
+        with cols[3]:
+            kpi("Low", f"{counts.get('Low', 0)}", PRIORITY_COLORS["Low"])
+        with cols[4]:
+            kpi("Area flagged", f"{flagged:,.0f} ha")
+        return
     cols = st.columns(4)
     with cols[0]:
-        kpi("Mire objects", f"{len(df)}" + (f" of {real['n_found']}" if real["n_found"] > len(df) else ""))
+        kpi("Mire objects", shown)
     with cols[1]:
-        kpi("Wetland in objects", f"{df['Area (ha)'].sum():,.0f} ha" if len(df) else "0 ha")
+        kpi("Wetland in objects", f"{df['Area (ha)'].sum():,.0f} ha" if n else "0 ha")
     with cols[2]:
-        kpi("Largest object", f"{df['Area (ha)'].max():,.0f} ha" if len(df) else "–")
+        kpi("Largest object", f"{df['Area (ha)'].max():,.0f} ha" if n else "–")
     with cols[3]:
         top = df.groupby("NMD type")["Area (ha)"].sum().sort_values(ascending=False)
         kpi("Largest type by area", top.index[0] if len(top) else "–")
 
 
-def live_run_line(area: dict, objects: dict, real: dict):
+def live_run_line(area: dict, objects: dict, periods: dict, real: dict, df: pd.DataFrame):
+    months = ", ".join(MONTHS[m] for m in periods["months"])
+    ch = real.get("change") or {}
+    timing = f"objects {real['seconds']:.1f} s"
+    if "seconds" in ch:
+        timing += f" · change {ch['seconds']:.0f} s"
+    badges = LIVE_BADGE_OBJ + (LIVE_BADGE_CHG if has_change(df) else "") + NEXT_BADGE
     st.markdown(
-        f'<div class="runline">{area["label"]} · {area["pilot"]} · objects ≥ {objects["min_ha"]:g} ha, '
-        f'largest {objects["max_n"]} kept · found in {real["seconds"]:.1f} s<br>{LIVE_BADGE}</div>',
+        f'<div class="runline">{area["label"]} · {area["pilot"]} · objects ≥ {objects["min_ha"]:g} ha · '
+        f'summers 2019–2026 ({months}) · trend + 2019–20 vs 2025–26 · {timing}<br>{badges}</div>',
         unsafe_allow_html=True)
 
 
-def live_tabs(real: dict):
+def _style_priority(df: pd.DataFrame):
+    fmt = {"Area (ha)": "{:,.1f}", "NDVI trend /yr": "{:+.4f}", "ΔNDVI": "{:+.3f}", "NDMI trend /yr": "{:+.4f}",
+           "ΔNDMI": "{:+.3f}"}
+    return (df.style.format({k: v for k, v in fmt.items() if k in df.columns}, na_rep="–")
+            .map(_priority_cell_style, subset=["Priority"]))
+
+
+def live_tabs(real: dict, df: pd.DataFrame):
     fc = real["geojson"]
-    df = objects_table(fc)
-    t1, t2, t3 = st.tabs(["Mire objects", "Objects by vegetation type", "Method"])
-    with t1:
+    change = has_change(df)
+    names = ["Ranked objects", "Change by vegetation type", "Object detail", "Method"] if change \
+        else ["Mire objects", "Objects by vegetation type", "Method"]
+    tabs_ = st.tabs(names)
+
+    with tabs_[0]:
         if real["n_found"] > len(df):
             st.caption(f"{real['n_found']} patches reach the minimum size; the {len(df)} largest are kept. "
                        "Raise the minimum size or use a smaller area to keep all of them.")
-        st.dataframe(df, hide_index=True, width="stretch", height=min(35 * (len(df) + 1) + 3, 420),
-                     column_config={"Area (ha)": st.column_config.NumberColumn(format="%.1f")})
-        st.caption("Change columns and priority are filled by the 2019–2026 Sentinel-2 analysis (next step). "
-                   "Objects are ranked by area until then.")
+        cols = ["Object", "Priority", "Score", "Flags", "NMD type", "Area (ha)", *CHANGE_COLS] if change \
+            else ["Object", "Area (ha)", "NMD type", "NMD code", "Priority", *CHANGE_COLS]
+        view = df[[c for c in cols if c in df.columns]]
+        st.dataframe(_style_priority(view) if change else view, hide_index=True, width="stretch",
+                     height=min(35 * (len(view) + 1) + 3, 460))
+        if change:
+            st.caption("Encroachment: NDVI trend and 2019–20 → 2025–26 change both above threshold. Drying: NDMI "
+                       "trend and change both below threshold. Adjust in step 4; the table updates at once.")
+        else:
+            st.caption("Change columns and priority are filled by the 2019–2026 Sentinel-2 analysis.")
         c1, c2 = st.columns(2)
-        c1.download_button("⬇ Objects (GeoJSON)", json.dumps(fc), "wcso_objects.geojson",
+        c1.download_button("⬇ Objects (GeoJSON)", json.dumps(coloured_geojson(real, df)), "wcso_objects.geojson",
                            "application/geo+json", width="stretch")
-        c2.download_button("⬇ Table (CSV)", df.to_csv(index=False), "wcso_objects.csv", "text/csv",
-                           width="stretch")
-    with t2:
+        c2.download_button("⬇ Table (CSV)", df.drop(columns=["flags"], errors="ignore").to_csv(index=False),
+                           "wcso_objects.csv", "text/csv", width="stretch")
+
+    with tabs_[1]:
         if len(df):
-            g = (df.groupby(["NMD code", "NMD type"])["Area (ha)"].agg(["count", "sum"]).reset_index()
-                 .rename(columns={"count": "Objects", "sum": "Area (ha)"}).sort_values("Area (ha)", ascending=False))
-            st.dataframe(g, hide_index=True, width="stretch",
-                         column_config={"Area (ha)": st.column_config.NumberColumn(format="%.0f")})
-            g["color"] = g["NMD code"].map(nmd_color)
-            chart = alt.Chart(g).mark_bar().encode(
-                x=alt.X("Area (ha):Q"), y=alt.Y("NMD type:N", sort="-x", axis=alt.Axis(labelLimit=260)),
-                color=alt.Color("color:N", scale=None),
-                tooltip=["NMD type", "Objects", alt.Tooltip("Area (ha):Q", format=",.0f")])
-            st.altair_chart(chart, width="stretch")
-            st.caption("Each object is a patch of one NMD vegetation type, so this is the object-level basis "
-                       "for change by vegetation type.")
-    with t3:
+            _by_type(df, change)
+
+    if change:
+        with tabs_[2]:
+            _object_detail(real, df)
+
+    with tabs_[-1]:
         st.markdown(LIVE_METHOD_MD)
         st.markdown(METHOD_MD)
 
 
+def _by_type(df: pd.DataFrame, change: bool):
+    g = df.groupby(["NMD code", "NMD type"])
+    out = g["Area (ha)"].agg(["count", "sum"]).rename(columns={"count": "Objects", "sum": "Area (ha)"})
+    if change:
+        w = df.assign(_w=df["Area (ha)"])
+        for col in ("ΔNDVI", "ΔNDMI"):
+            ok = w[w[col].notna()]
+            out[f"Mean {col}"] = ok.groupby(["NMD code", "NMD type"]).apply(
+                lambda x: (x[col] * x["_w"]).sum() / x["_w"].sum() if x["_w"].sum() else None, include_groups=False)
+        for flag, label in (("encroachment", "Encroachment"), ("drying", "Drying")):
+            fl = df[df["flags"].apply(lambda v: isinstance(v, list) and flag in v)]
+            out[f"{label} (% area)"] = (fl.groupby(["NMD code", "NMD type"])["Area (ha)"].sum()
+                                        / out["Area (ha)"] * 100).fillna(0)
+    out = out.reset_index().sort_values("Area (ha)", ascending=False)
+    fmt = {"Area (ha)": "{:,.0f}", "Mean ΔNDVI": "{:+.3f}", "Mean ΔNDMI": "{:+.3f}",
+           "Encroachment (% area)": "{:.0f}%", "Drying (% area)": "{:.0f}%"}
+    st.dataframe(out.style.format({k: v for k, v in fmt.items() if k in out.columns}, na_rep="–"),
+                 hide_index=True, width="stretch")
+    out["color"] = out["NMD code"].map(nmd_color)
+    if change and out["Mean ΔNDVI"].notna().any():
+        chart = alt.Chart(out).mark_bar().encode(
+            x=alt.X("Mean ΔNDVI:Q", title="Area-weighted mean ΔNDVI, 2019–20 → 2025–26"),
+            y=alt.Y("NMD type:N", sort="-x", axis=alt.Axis(labelLimit=260)),
+            color=alt.Color("color:N", scale=None),
+            tooltip=["NMD type", "Objects", alt.Tooltip("Mean ΔNDVI:Q", format="+.3f"),
+                     alt.Tooltip("Mean ΔNDMI:Q", format="+.3f")])
+        st.altair_chart(chart, width="stretch")
+        st.caption("Positive ΔNDVI = greener / more vegetation (possible encroachment); "
+                   "negative ΔNDMI = drier. Means are weighted by object area.")
+    else:
+        chart = alt.Chart(out).mark_bar().encode(
+            x=alt.X("Area (ha):Q"), y=alt.Y("NMD type:N", sort="-x", axis=alt.Axis(labelLimit=260)),
+            color=alt.Color("color:N", scale=None),
+            tooltip=["NMD type", "Objects", alt.Tooltip("Area (ha):Q", format=",.0f")])
+        st.altair_chart(chart, width="stretch")
+        st.caption("Each object is a patch of one NMD vegetation type.")
+
+
+def _object_detail(real: dict, df: pd.DataFrame):
+    from wcso_change import series_frame
+    labels = {int(r["Object"]): f"#{int(r['Object'])} · {r['Priority']} · {r['NMD type']} · {r['Area (ha)']:,.0f} ha"
+              for _, r in df.iterrows()}
+    obj = st.selectbox("Object", list(labels), format_func=labels.get, key="wcso_detail_obj")
+    row = df[df["Object"] == obj].iloc[0]
+    st.caption(f"Flags: {row['Flags']} · usable summers: {row['Usable summers']} of 8")
+    sf = series_frame(real["change"]["series"], obj)
+    if sf.empty:
+        st.info("No clear Sentinel-2 observations for this object.")
+        return
+    base = alt.Chart(sf).encode(x=alt.X("Year:O", axis=alt.Axis(labelAngle=0)), color=alt.Color("Index:N", scale=alt.Scale(
+        domain=["NDVI", "NDMI"], range=["#1f5c45", "#2e6fa8"])))
+    line = base.mark_line().encode(y=alt.Y("Value:Q", title="Summer median"))
+    pts = base.mark_point(filled=True, size=70).encode(
+        y="Value:Q", opacity=alt.condition("datum.Usable", alt.value(1), alt.value(0.3)),
+        tooltip=["Year", "Index", alt.Tooltip("Value:Q", format=".3f"), alt.Tooltip("Clear obs:Q", format=".1f")])
+    st.altair_chart(line + pts, width="stretch")
+    st.caption("Faded points: summers with too few clear observations (left out of the trend).")
+
+
 LIVE_METHOD_MD = """
-**Objects (live now).** Pixels with NMD2023 v2.1 open-wetland codes 200–228 inside the study area are grouped in
-Earth Engine into connected patches of the *same* code (8-connected, 10 m, SWEREF 99 TM). Each patch is one mire
-object with a single vegetation type, so a mire complex such as Store Mosse is split into its Fastmattemyr,
-Ristuvemyr, Mjukmattemyr … patches. Change on part of a large mire then stays visible, and change can be reported
-per vegetation type. Patches below the minimum size are dropped; the largest are kept up to the object limit. These
-are *derived* objects, not an inventory. Patches cut by the study-area edge are clipped.
+**Objects (live).** Pixels with NMD2023 v2.1 open-wetland codes 200–228 inside the study area are grouped in Earth
+Engine into connected patches of the *same* code (8-connected, 10 m, SWEREF 99 TM). Each patch is one mire object
+with a single vegetation type. Patches below the minimum size are dropped; the largest are kept up to the object
+limit. These are *derived* objects, not an inventory.
+
+**Change (live).** For each summer 2019–2026, Sentinel-2 L2A scenes in the chosen months are masked with Cloud
+Score+ (cs_cdf ≥ 0.60) and the SCL snow and shadow classes, and the median NDVI and NDMI are averaged over each
+object. A summer counts if the object averages at least 2 clear observations. Per object: Sen's slope across the
+usable summers, and 2019–20 against 2025–26. *Encroachment*: NDVI slope and ΔNDVI both above threshold.
+*Drying*: NDMI slope and ΔNDMI both below threshold. Fewer usable summers than the minimum → *Check data*.
+Dynamic World conversion, Sentinel-1 wetness, open water and Hansen edge clear-cuts are added next.
 
 ---
 """

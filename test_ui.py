@@ -254,3 +254,61 @@ def test_without_ee_run_still_shows_labelled_examples():
     at.segmented_control(key="wcso_obj_src").set_value("Derive from NMD wetland").run()
     [b for b in at.button if b.label.startswith("▶")][0].click().run()
     assert len(at.tabs) == 5
+
+
+# ------------------------------------------------------------------ step 3a: Sentinel-2 change (stand-in)
+def _fake_change(objects_geojson, months, years):
+    s = {1: {y: {"ndvi": 0.50 + 0.012 * (y - 2019), "ndmi": 0.20 - 0.012 * (y - 2019), "nobs": 6} for y in years},
+         2: {y: {"ndvi": 0.60, "ndmi": 0.25, "nobs": (6 if y < 2022 else 0)} for y in years}}
+    return {"series": s, "seconds": 12.0}
+
+
+def _ranked(at):
+    for d in at.dataframe:
+        v = d.value
+        v = v.data if hasattr(v, "data") else v
+        if "Priority" in v.columns:
+            return v
+    raise AssertionError("ranked table not found")
+
+
+def _run_live(monkeypatch):
+    import wcso_ee
+    _connected(monkeypatch)
+    monkeypatch.setattr(wcso_ee, "change_series", _fake_change)
+    at = _new()
+    at.session_state["wcso_map"] = {"all_drawings": [_rect(13.90, 57.25, 14.00, 57.33)]}
+    at.run()
+    at.segmented_control(key="wcso_obj_src").set_value("Derive from NMD wetland").run()
+    [b for b in at.button if b.label.startswith("▶")][0].click().run()
+    assert not at.exception, at.exception
+    return at
+
+
+def test_change_analysis_ranks_objects(monkeypatch):
+    at = _run_live(monkeypatch)
+    assert [t.label for t in at.tabs] == ["Ranked objects", "Change by vegetation type", "Object detail", "Method"]
+    assert any("Live · Sentinel-2 change 2019–2026" in m.value for m in at.markdown)
+    table = _ranked(at)
+    assert list(table["Priority"])[:2] == ["High", "Check data"]
+    assert at.segmented_control(key="wcso_colour_by").value == "Priority"
+
+
+def test_thresholds_apply_without_rerunning_earth_engine(monkeypatch):
+    calls = []
+    at = _run_live(monkeypatch)
+    import wcso_ee
+    monkeypatch.setattr(wcso_ee, "change_series", lambda *a: calls.append(1) or _fake_change(*a))
+    at.number_input(key="wcso_t3").set_value(0.05).run()          # NDVI slope threshold far above the trend
+    table = _ranked(at)
+    assert "Encroachment" not in " ".join(table["Flags"].astype(str))
+    assert not calls
+
+
+def test_colour_by_vegetation_type_and_object_detail(monkeypatch):
+    at = _run_live(monkeypatch)
+    at.segmented_control(key="wcso_colour_by").set_value("Vegetation type").run()
+    assert not at.exception, at.exception
+    assert any("NMD vegetation type" in m.value for m in at.markdown)
+    at.selectbox(key="wcso_detail_obj").set_value(2).run()
+    assert any("usable summers: 3 of 8" in c.value for c in at.caption)

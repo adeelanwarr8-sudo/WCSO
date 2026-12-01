@@ -79,7 +79,12 @@ Live so far:
   patches in Earth Engine, keeps those above the minimum size (largest first, up to the object limit) and shows
   them on the map and in the table with area and dominant NMD type.
 
-Not yet live: the 2019–2026 change analysis and priorities. Without Earth Engine (or with another object
+- **change 2019–2026** (step 3a): for each summer, Cloud Score+ masked Sentinel-2 medians of NDVI and NDMI per
+  object in one Earth Engine request; Sen's slope and 2019–20 vs 2025–26 per object (`wcso_change.py`);
+  encroachment and drying flags, priority, change by vegetation type and a yearly chart per object.
+  Thresholds (step 4) are applied in the app, so changing them needs no new Earth Engine run.
+
+Not yet live: Dynamic World conversion, Sentinel-1 wetness, open water and Hansen edge clear-cuts. Without Earth Engine (or with another object
 source), Run still shows the labelled example results.
 
 ## Files (flat layout)
@@ -90,7 +95,9 @@ wcso_config.py            pilot counties, season zones, thresholds, colours, veg
 wcso_panels.py            steps 1–5 (study area, mire objects, periods and season, thresholds, run)
 wcso_map_view.py          Folium map, drawing tools, drawn and clipped study area
 wcso_aoi.py               study-area check: inside / clipped / outside the pilot counties
-wcso_ee.py                Earth Engine sign-in from secrets, asset check, NMD wetland count, mire objects
+wcso_ee.py                Earth Engine sign-in from secrets, asset check, NMD wetland count, mire objects,
+                          yearly Sentinel-2 summer values per object
+wcso_change.py            Sen's slope, start-vs-end change, flags and priority per object
 wcso_results.py           KPI cards, run line and the five result tabs
 wcso_mock_data.py         example results (replaced step by step)
 wcso_styles.py            styling and small HTML blocks

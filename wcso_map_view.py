@@ -11,7 +11,7 @@ from shapely.geometry import shape
 from streamlit_folium import st_folium
 
 from wcso_config import PILOTS, PRIORITY_COLORS
-from wcso_config import nmd_color
+from wcso_config import PRIORITY_COLORS, nmd_color
 from wcso_mock_data import example_objects_geojson
 
 DATA = Path(__file__).resolve().parent
@@ -43,7 +43,8 @@ OBJECT_COLOR = "#38d9c0"   # real NMD objects before the change analysis (no pri
 
 
 def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi: dict | None = None,
-              aoi_clipped: dict | None = None, objects: dict | None = None) -> folium.Map:
+              aoi_clipped: dict | None = None, objects: dict | None = None,
+              colour_by: str = "Vegetation type") -> folium.Map:
     m = folium.Map(location=center, zoom_start=zoom, tiles=None, control_scale=True)
     # Base layers: only one is shown at a time (imagery first, it suits mires best)
     folium.TileLayer(
@@ -67,19 +68,26 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
     ).add_to(m)
 
     if objects and objects.get("features"):
-        def type_style(f):
-            code = f["properties"].get("code")
-            col = nmd_color(code)
-            off_mire = code is not None and code > 220
-            # No outline: neighbouring types meet edge to edge like a continuous vegetation map
-            return {"stroke": False, "weight": 0, "fillColor": col, "fillOpacity": 0.3 if off_mire else 0.6}
+        by_priority = colour_by == "Priority"
 
+        def type_style(f):
+            p = f["properties"]
+            code = p.get("code")
+            col = PRIORITY_COLORS.get(p.get("priority"), "#9aa5a0") if by_priority else nmd_color(code)
+            off_mire = code is not None and code > 220
+            # No outline: neighbouring patches meet edge to edge like a continuous map
+            return {"stroke": False, "weight": 0, "fillColor": col,
+                    "fillOpacity": 0.65 if by_priority else (0.3 if off_mire else 0.6)}
+
+        fields, aliases = ["object", "area_ha", "type", "code"], ["Object", "Area (ha)", "NMD type", "NMD code"]
+        if "priority" in objects["features"][0]["properties"]:
+            fields += ["priority", "flags"]
+            aliases += ["Priority", "Flags"]
         folium.GeoJson(
-            objects, name=f"Mire objects by NMD type ({len(objects['features'])})",
+            objects, name=f"Mire objects by {colour_by.lower()} ({len(objects['features'])})",
             style_function=type_style,
-            highlight_function=lambda f: {"stroke": True, "color": "#ffffff", "weight": 2, "fillOpacity": 0.8},
-            tooltip=folium.GeoJsonTooltip(fields=["object", "area_ha", "type", "code"],
-                                          aliases=["Object", "Area (ha)", "NMD type", "NMD code"]),
+            highlight_function=lambda f: {"stroke": True, "color": "#ffffff", "weight": 2, "fillOpacity": 0.85},
+            tooltip=folium.GeoJsonTooltip(fields=fields, aliases=aliases),
         ).add_to(m)
     elif show_results:
         def obj_style(feat):
@@ -126,8 +134,9 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
 
 
 def render_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi: dict | None = None,
-               aoi_clipped: dict | None = None, objects: dict | None = None, key: str = "wcso_map"):
-    m = build_map(center, zoom, show_results, selected_pilot, aoi, aoi_clipped, objects)
+               aoi_clipped: dict | None = None, objects: dict | None = None, colour_by: str = "Vegetation type",
+               key: str = "wcso_map"):
+    m = build_map(center, zoom, show_results, selected_pilot, aoi, aoi_clipped, objects, colour_by)
     return st_folium(m, height=520, use_container_width=True, key=key,
                      returned_objects=["all_drawings"])
 

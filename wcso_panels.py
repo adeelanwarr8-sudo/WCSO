@@ -267,10 +267,12 @@ def thresholds_panel() -> dict:
                 "dtrees_min": c2.number_input("ΔDW trees ≥", value=d["dtrees_min"], step=0.01, format="%.2f", key=f"{P}t2"),
                 "ndvi_slope_min": c1.number_input("NDVI slope ≥ /yr", value=d["ndvi_slope_min"], step=0.001, format="%.3f", key=f"{P}t3"),
                 "dndmi_max": c2.number_input("ΔNDMI ≤", value=d["dndmi_max"], step=0.01, format="%.3f", key=f"{P}t4"),
-                "dvv_max": c1.number_input("ΔVV ≤ (dB)", value=d["dvv_max"], step=0.1, format="%.1f", key=f"{P}t5"),
-                "edge_loss_min": c2.number_input("Edge loss ≥", value=d["edge_loss_min"], step=0.01, format="%.2f", key=f"{P}t6"),
-                "conv_min": c1.number_input("Converted ≥", value=d["conv_min"], step=0.01, format="%.2f", key=f"{P}t7"),
-                "dwater_abs_min": c2.number_input("|ΔWater| ≥", value=d["dwater_abs_min"], step=0.01, format="%.2f", key=f"{P}t8"),
+                "ndmi_slope_max": c1.number_input("NDMI slope ≤ /yr", value=d["ndmi_slope_max"], step=0.001,
+                                                  format="%.3f", key=f"{P}t10"),
+                "dvv_max": c2.number_input("ΔVV ≤ (dB)", value=d["dvv_max"], step=0.1, format="%.1f", key=f"{P}t5"),
+                "edge_loss_min": c1.number_input("Edge loss ≥", value=d["edge_loss_min"], step=0.01, format="%.2f", key=f"{P}t6"),
+                "conv_min": c2.number_input("Converted ≥", value=d["conv_min"], step=0.01, format="%.2f", key=f"{P}t7"),
+                "dwater_abs_min": c1.number_input("|ΔWater| ≥", value=d["dwater_abs_min"], step=0.01, format="%.2f", key=f"{P}t8"),
                 "min_years": int(c1.number_input("Min. usable summers (of 8)", min_value=3, max_value=8,
                                                  value=d["min_years"], step=1, key=f"{P}t9")),
             }
@@ -287,8 +289,10 @@ def run_panel(ready: bool) -> tuple[bool, bool]:
         run = c1.button("▶ Run screening", type="primary", width="stretch", disabled=not ready, key=f"{P}run")
         reset = c2.button("Reset", width="stretch", key=f"{P}reset")
         real = st.session_state.get(f"{P}real")
-        if real and "geojson" in real:
-            st.caption("✓ Live mire objects from NMD2023. The 2019–2026 change analysis is the next step.")
+        if real and "series" in (real.get("change") or {}):
+            st.caption("✓ Live: NMD2023 objects and Sentinel-2 change 2019–2026. Thresholds in step 4 apply at once.")
+        elif real and "geojson" in real:
+            st.caption("✓ Live mire objects from NMD2023.")
         elif st.session_state.get(f"{P}has_results"):
             st.caption("✓ Showing example results. With Earth Engine connected and “Derive from NMD wetland”, "
                        "Run finds real mire objects.")

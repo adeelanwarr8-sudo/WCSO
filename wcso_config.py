@@ -65,7 +65,7 @@ FLAGS = {
 
 DEFAULT_THRESHOLDS = {
     "dndvi_min": 0.05, "dtrees_min": 0.10, "ndvi_slope_min": 0.008,
-    "dndmi_max": -0.05, "dvv_max": -1.0, "edge_loss_min": 0.05,
+    "dndmi_max": -0.05, "ndmi_slope_max": -0.008, "dvv_max": -1.0, "edge_loss_min": 0.05,
     "conv_min": 0.02, "dwater_abs_min": 0.05, "min_years": 5,
 }
 

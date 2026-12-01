@@ -13,7 +13,7 @@ import wcso_ee
 import wcso_panels as panels
 import wcso_results as results
 from wcso_aoi import check_feature
-from wcso_config import APP_TITLE, DEMO_SITES, PILOTS
+from wcso_config import ANALYSIS_YEARS, APP_TITLE, DEMO_SITES, PILOTS
 from wcso_map_view import render_map
 from wcso_mock_data import ranked_objects
 from wcso_styles import header, inject_css, priority_legend
@@ -63,6 +63,10 @@ if reset:
     st.rerun()
 
 
+def run_settings(o: dict, p: dict) -> tuple:
+    return (o["min_ha"], o["max_n"], tuple(p["months"]))
+
+
 def geom_key(a: dict) -> str | None:
     g = a.get("geometry")
     return json.dumps(g["geometry"], sort_keys=True) if g else None
@@ -81,16 +85,20 @@ if run:
         with st.spinner("Finding mire objects in NMD2023 (Earth Engine)…"):
             real = wcso_ee.derive_objects(area["pilot"], geom_key(area), float(objects["min_ha"]),
                                           int(objects["max_n"]))
+        if real.get("geojson", {}).get("features"):
+            n = len(real["geojson"]["features"])
+            with st.spinner(f"Sentinel-2 summers 2019–2026 for {n} objects (Earth Engine, usually under a minute)…"):
+                real["change"] = wcso_ee.change_series(json.dumps(real["geojson"], sort_keys=True),
+                                                       tuple(periods["months"]), tuple(ANALYSIS_YEARS))
         st.session_state[f"{P}real"] = {**real, "geom_key": geom_key(area),
-                                         "settings": (objects["min_ha"], objects["max_n"])}
+                                         "settings": run_settings(objects, periods)}
     else:
         st.session_state.pop(f"{P}real", None)
     st.rerun()
 
 has_results = st.session_state.get(f"{P}has_results", False)
 real = st.session_state.get(f"{P}real")
-stale = bool(real) and (real["geom_key"] != geom_key(area)
-                        or real["settings"] != (objects["min_ha"], objects["max_n"]))
+stale = bool(real) and (real["geom_key"] != geom_key(area) or real["settings"] != run_settings(objects, periods))
 live = bool(real) and not stale and "geojson" in real
 
 # Map view: follow the chosen pilot, demo site or drawn area
@@ -104,16 +112,21 @@ else:
 
 with right:
     if real and stale:
-        st.info("The study area or object settings changed since the last run. Press **▶ Run screening** again.")
+        st.info("The study area, object settings or season changed since the last run. "
+                "Press **▶ Run screening** again.")
     elif real and "error" in real:
         st.error(f"Finding mire objects failed: {real['error']}")
     elif live:
-        results.live_kpis(real)
+        live_df = results.live_frame(real, thresholds)
+        results.live_kpis(real, live_df)
         results.live_run_line(st.session_state.get(f"{P}run_area", area),
-                              st.session_state.get(f"{P}run_objects", objects), real)
+                              st.session_state.get(f"{P}run_objects", objects),
+                              st.session_state.get(f"{P}run_periods", periods), real, live_df)
         if not real["geojson"]["features"]:
             st.warning("No NMD2023 open-wetland patch in this area reaches the minimum size. "
                        "Lower the minimum size in step 2 or choose another area.")
+        elif "error" in (real.get("change") or {}):
+            st.error(f"Sentinel-2 change analysis failed: {real['change']['error']}")
     elif has_results:
         df = ranked_objects()
         results.kpi_row(df)
@@ -129,18 +142,25 @@ with right:
             map_aoi, map_clipped = aoi, clipped
         else:   # bounding box: show the part that is analysed
             map_aoi, map_clipped = area.get("geometry"), None
+        colour_by = "Vegetation type"
+        if live and results.has_change(live_df):
+            colour_by = st.segmented_control("Colour objects by", ["Priority", "Vegetation type"],
+                                             default="Priority", key=f"{P}colour_by") or "Priority"
         render_map(center, zoom, show_results=has_results and not real, selected_pilot=area["pilot"],
-                   aoi=map_aoi, aoi_clipped=map_clipped, objects=real["geojson"] if live else None, key=MAP_KEY)
+                   aoi=map_aoi, aoi_clipped=map_clipped,
+                   objects=results.coloured_geojson(real, live_df) if live else None,
+                   colour_by=colour_by, key=MAP_KEY)
     with lc:
-        if live:
+        if live and colour_by == "Priority":
+            priority_legend()
+        elif live:
             results.type_legend(real["geojson"])
-            st.caption("Priority colours appear after the change analysis (next step).")
         else:
             priority_legend()
         st.caption("Dashed white line: your study area. Solid white: the part kept inside the pilot county. "
                    "Dashed green outline: Norrbotten preview.")
 
     if live:
-        results.live_tabs(real)
+        results.live_tabs(real, live_df)
     elif has_results and not real:
         results.tabs(df)
