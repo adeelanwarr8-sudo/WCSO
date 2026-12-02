@@ -106,7 +106,7 @@ The whole key file pasted as one JSON string is also accepted (see `wcso_ee.py`)
 ### Performance and reliability
 
 Four Earth Engine requests run side by side, so a run takes about 10–85 s (Koppången 18 s, Tervavuoma 44 s, a
-483 km² box with 146 objects 85 s). Complete results are cached, so a repeat run takes under a second; failed or
+483 km² box with 146 objects 85 s). Complete results are cached, so running the same area again takes under a second, for any visitor; failed or
 partial results are not cached, so pressing Run again retries. A single request stops after 4 minutes, and every
 error is shown in plain words with what to change.
 

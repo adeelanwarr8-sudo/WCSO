@@ -199,7 +199,7 @@ def live_run_line(area: dict, objects: dict, periods: dict, real: dict, df: pd.D
         timing += f" · indicators {secs.get('total', 0):.0f} s side by side ({parts} s)"
     wall = real.get("wall_seconds")
     if wall is not None and wall < 2 and real.get("seconds", 0) + secs.get("total", 0) > 3:
-        timing = f"repeat run, from cache in {wall:.1f} s (first run: {timing})"
+        timing = f"from cache in {wall:.1f} s (computed earlier: {timing})"
     sources = [SOURCE_NAMES[k] for k in ("s2", "dw", "edge", "s1") if k in secs]
     extra = f" · ring {ch.get('ring_m', periods.get('edge_m', 100))} m" if "edge" in secs else ""
     badges = LIVE_BADGE_OBJ + (LIVE_BADGE_CHG if has_change(df) else "")
