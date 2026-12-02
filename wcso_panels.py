@@ -267,7 +267,7 @@ def study_area_panel(drawings: list | None, ee_ok: bool = False) -> dict:
 
 # ------------------------------------------------------------------ step 2
 OBJ_OPTIONS = ["Derive from NMD wetland", "Upload polygons"]        # internal values, used across the app
-OBJ_LABELS = {"Derive from NMD wetland": "National wetland map", "Upload polygons": "Upload my own wetlands"}
+OBJ_LABELS = {"Derive from NMD wetland": "National wetland map", "Upload polygons": "Upload my wetlands"}
 
 
 def objects_panel(area_kind: str, nmd: dict | None = None, ee_ok: bool = False) -> dict:
@@ -308,16 +308,19 @@ def objects_panel(area_kind: str, nmd: dict | None = None, ee_ok: bool = False) 
                        "patch of one wetland vegetation type becomes one wetland.")
             ready = True
             extra = {"key": "nmd"}
-        min_ha = float(st.session_state.get(f"{P}minha", DEFAULT_MIN_HA))
+        for k, d in ((f"{P}minha", DEFAULT_MIN_HA), (f"{P}maxn", DEFAULT_MAX_WETLANDS)):
+            if k in st.session_state and not isinstance(st.session_state[k], int):
+                st.session_state[k] = int(round(st.session_state[k] or d))   # older sessions held decimals
+        min_ha = int(st.session_state.get(f"{P}minha", DEFAULT_MIN_HA))
         max_n = int(st.session_state.get(f"{P}maxn", DEFAULT_MAX_WETLANDS))
-        st.markdown(f"Wetlands (mires) of **{min_ha:g} ha or more** are checked, up to the **{max_n:,} largest** "
+        st.markdown(f"Wetlands (mires) of **{min_ha} ha or more** are checked, up to the **{max_n:,} largest** "
                     "in your area.")
         with st.expander("Advanced settings"):
             c1, c2 = st.columns(2)
-            min_ha = c1.number_input("Smallest wetland to check (ha)", 0.5, 500.0, DEFAULT_MIN_HA, 0.5,
-                                     key=f"{P}minha")
-            max_n = int(c2.number_input("Most wetlands per run", 10, 1000, DEFAULT_MAX_WETLANDS, 10,
-                                        key=f"{P}maxn"))
+            min_ha = int(c1.number_input("Smallest size (ha)", min_value=1, max_value=500, value=DEFAULT_MIN_HA,
+                                         step=1, key=f"{P}minha"))
+            max_n = int(c2.number_input("Most wetlands", min_value=10, max_value=1000, value=DEFAULT_MAX_WETLANDS,
+                                        step=10, key=f"{P}maxn"))
         with header:
             step(2, "Wetlands (mires)", "ready" if ready else "wait")
     return {"source": src, "ready": ready, "min_ha": min_ha, "max_n": max_n, **extra}

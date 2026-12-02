@@ -16,6 +16,8 @@ DATA = Path(__file__).resolve().parent
 _GEOD = Geod(ellps="WGS84")
 
 
+STUDY_AREA_COLOR = "#ffd60a"      # bright yellow: the study area, apart from the white county outlines
+
 def load_pilot_counties() -> dict:
     return json.loads((DATA / "pilot_counties.geojson").read_text(encoding="utf-8"))
 
@@ -55,9 +57,10 @@ def build_map(center, zoom, selected_pilot: str | None, aoi: dict | None = None,
         name = feat["properties"]["county"]
         sel = name == selected_pilot
         preview = feat["properties"]["status"] == "preview"
-        return {"color": "#1f5c45" if sel else "#4f6b5d", "weight": 3 if sel else 1.5,
+        # White outlines stand out on the green imagery; the chosen county is bolder
+        return {"color": "#ffffff", "weight": 3 if sel else 1.5, "opacity": 0.95 if sel else 0.7,
                 "dashArray": "6 6" if preview else None, "fill": True,
-                "fillColor": "#1f5c45", "fillOpacity": 0.06 if sel else 0.02}
+                "fillColor": "#ffffff", "fillOpacity": 0.04 if sel else 0.0}
 
     folium.GeoJson(
         load_pilot_counties(), name="Pilot counties (SCB)",
@@ -69,28 +72,24 @@ def build_map(center, zoom, selected_pilot: str | None, aoi: dict | None = None,
     if aoi:
         folium.GeoJson(
             aoi, name="Drawn study area",
-            style_function=lambda f: {"color": "#ffffff", "weight": 3, "dashArray": "8 6", "fill": True,
-                                      "fillColor": "#ffffff", "fillOpacity": 0.05},
+            style_function=lambda f: {"color": STUDY_AREA_COLOR, "weight": 3, "dashArray": "8 6", "fill": True,
+                                      "fillColor": STUDY_AREA_COLOR, "fillOpacity": 0.05},
         ).add_to(m)
         if aoi_clipped:
             folium.GeoJson(
                 aoi_clipped, name="Study area kept (inside pilot county)",
-                style_function=lambda f: {"color": "#ffffff", "weight": 3, "fill": True,
-                                          "fillColor": "#ffffff", "fillOpacity": 0.18},
+                style_function=lambda f: {"color": STUDY_AREA_COLOR, "weight": 3, "fill": True,
+                                          "fillColor": STUDY_AREA_COLOR, "fillOpacity": 0.15},
             ).add_to(m)
         b = shape(aoi["geometry"]).bounds
         m.fit_bounds([[b[1], b[0]], [b[3], b[2]]], padding=(20, 20))
 
-    for label in ("CIR baseline (step 3)", "CIR recent (step 3)", "ΔNDVI (step 3)", "ΔNDMI (step 3)",
-                  "NMD2023 vegetation types (step 3)"):
-        folium.FeatureGroup(name=label, show=False).add_to(m)
-
     Draw(
         export=False,
         draw_options={"polyline": False, "circle": False, "marker": False, "circlemarker": False,
-                      "polygon": {"allowIntersection": False, "shapeOptions": {"color": "#ffffff", "weight": 3,
+                      "polygon": {"allowIntersection": False, "shapeOptions": {"color": STUDY_AREA_COLOR, "weight": 3,
                                                                               "dashArray": "8 6"}},
-                      "rectangle": {"shapeOptions": {"color": "#ffffff", "weight": 3, "dashArray": "8 6"}}},
+                      "rectangle": {"shapeOptions": {"color": STUDY_AREA_COLOR, "weight": 3, "dashArray": "8 6"}}},
         edit_options={"edit": True, "remove": True},
     ).add_to(m)
     return m

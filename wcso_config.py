@@ -99,7 +99,7 @@ VEG_CLASSES = {
 
 MAX_AOI_KM2 = 500   # largest study area for a live run (to be confirmed by a timing test in step 2)
 MIN_AOI_KM2 = 1
-DEFAULT_MIN_HA = 10.0        # smallest wetland checked by default (ha); adjustable in Advanced settings
+DEFAULT_MIN_HA = 10          # smallest wetland checked by default (ha); adjustable in Advanced settings
 DEFAULT_MAX_WETLANDS = 250   # most wetlands per run by default, always the largest
 MAX_UPLOAD_MB = 50
 

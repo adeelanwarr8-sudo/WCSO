@@ -545,11 +545,11 @@ def test_header_text_and_no_engine_details(monkeypatch):
 def test_wetland_sources_and_size_sentence():
     at = _new()
     sc = at.segmented_control(key="wcso_obj_src")
-    assert sc.options == ["National wetland map", "Upload my own wetlands"]   # no Earth Engine asset option
+    assert sc.options == ["National wetland map", "Upload my wetlands"]   # no Earth Engine asset option
     assert any("Wetlands (mires) of **10 ha or more** are checked, up to the **250 largest**" in m.value
                for m in at.markdown)
     assert any(e.label == "Advanced settings" for e in at.expander)
-    at.number_input(key="wcso_minha").set_value(5.0).run()
+    at.number_input(key="wcso_minha").set_value(5).run()
     assert any("Wetlands (mires) of **5 ha or more**" in m.value for m in at.markdown)
     sc.set_value("Upload polygons").run()
     assert any("wetland inventory (VMI) or field survey" in c.value for c in at.caption)

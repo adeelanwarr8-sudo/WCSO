@@ -11,50 +11,34 @@ from wcso_config import MONTHS, NMD_WETLAND_NAMES, PRIORITY_COLORS, PRIORITY_ORD
 from wcso_styles import kpi
 
 METHOD_MD = """
-**What WCSO does.** It screens open wetlands (mires) for change over eight summers, 2019–2026, and ranks each
-wetland High, Medium, Low or None for follow-up by aerial-photo interpretation and fieldwork. A flag is a reason to
-look, not a condition class.
+**What WCSO does.** It screens open wetlands (mires) in Jönköping, Dalarna and Norrbotten for change over eight
+summers, 2019–2026, and ranks each wetland High, Medium, Low or None for follow-up by aerial-photo interpretation and
+fieldwork. A flag is a reason to look, not a verdict.
 
-**Wetlands.** By default, NMD2023 open-wetland pixels (codes 200 and 211–228) in the study area are joined in Earth
-Engine into connected patches of *one* vegetation type (8-connected, 10 m, SWEREF 99 TM). Wetlands smaller than
-10 ha are left out by default, and up to the 250 largest are checked (both adjustable under Advanced settings in
-step 2). Your own wetland outlines, such as VMI polygons, are cut to the study area and given their main NMD type and
-NMD wetland share.
+**How it works**
+- **Wetlands** come from Sweden's national land-cover map (NMD2023) or from your own outlines; by default those of
+  10 ha or more.
+- **Every July and August** from 2019 to 2026, satellites measure greenness and moisture (Sentinel-2), tree cover,
+  land conversion and open water (Dynamic World), wetness (Sentinel-1 radar) and forest clearing around each wetland
+  (Hansen, up to 2025).
+- **A change is flagged** only when the eight-year trend and the difference between 2019–20 and 2025–26 agree, so
+  one unusual summer cannot raise a flag.
 
-**Yearly values.** For each summer, July and August every year:
-- *Sentinel-2 L2A*, masked with Cloud Score+ (cs_cdf ≥ 0.60) and the scene classification's snow and shadow
-  classes: median NDVI and NDMI. A summer is usable when the wetland averages at least 2 clear observations.
-- *Dynamic World*: mean probability of trees; of trees + crops + built ("converted"); and of water.
-- *Sentinel-1* IW VV backscatter (dB), as support for drying.
-- *Hansen Global Forest Change v1.13*: share of a ring round the wetland (width set in step 3) cleared 2019–2025.
+**Flags and priority**
 
-Values are means over each wetland at 20 m, requested from Earth Engine in four calls side by side.
-
-**Change and flags.** Each variable gets a Sen's slope across the years and the change from 2019–20 to 2025–26.
-A flag needs both to agree: the change passes the threshold T and the slope passes T/7 in the same direction, so a
-single odd summer cannot raise a flag. Thresholds are set in step 4 and apply at once, without a new run.
-
-| Flag | Weight | Raised when (default thresholds) |
+| Flag | What it means | Weight |
 |---|---|---|
-| Conversion | 3 | Converted share up by ≥ 0.02 |
-| Encroachment | 2 | NDVI up by ≥ 0.05 with a slope ≥ 0.008 a year, or tree probability up by ≥ 0.10 |
-| Drying | 2 | NDMI down by ≥ 0.05 with a slope ≤ −0.008 a year; "optical + radar" when VV also falls ≥ 1 dB (VV alone never flags) |
-| Edge clear-cut | 2 | ≥ 5% of the ring cleared |
-| Open-water change | 1 | Water probability changed by ≥ 0.05, either way |
+| Conversion | Wetland turning into forest, farmland or built land | 3 |
+| Encroachment | Trees or shrubs spreading over the wetland | 2 |
+| Drying | The wetland getting drier | 2 |
+| Edge clear-cut | Forest cleared right next to the wetland | 2 |
+| Open-water change | Open water growing or shrinking | 1 |
 
-Score = the sum of the weights: **High** ≥ 4 · **Medium** 2–3 · **Low** 1 · **None** 0. Fewer than 5 usable
-Sentinel-2 summers and no flag → *Check data*. Conversion, water and edge flags still count with few clear summers.
+The weights add up to a score: **High** 4 or more · **Medium** 2–3 · **Low** 1 · **None** 0. *Check data* means
+too few cloud-free summers to judge.
 
-**Coverage.** Three pilot counties, one per season zone: Jönköping (south), Dalarna (central) and Norrbotten
-(north). All three use the same thresholds. A study area is 1–500 km² and is clipped to the pilot county. Above the mountain boundary NMD2023 has no vegetation
-types, so there are no objects.
-
-**Limitations.** The thresholds are starting values until calibration against aerial imagery, in all three
-counties. Wet aapa mires in Norrbotten vary naturally from year to year; requiring trend and change to agree guards
-against single wet or dry summers. NMD sometimes maps
-raised bogs as open land; upload VMI polygons there. The NMD2023 vegetation types have a published accuracy check
-only in one tile in south-east Sweden. Hansen loss is 30 m and runs to 2025. NDVI and NDMI also respond to wetness
-and phenology, which the trend-and-change rule reduces but does not remove.
+**Keep in mind.** The thresholds (step 4) are starting values until they are checked against aerial imagery. Wet
+or dry years, very small wetlands and gaps in the national map can affect a result.
 
 **Data and licences**
 

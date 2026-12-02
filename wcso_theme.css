@@ -300,3 +300,64 @@ iframe[title="streamlit_folium.st_folium"] {
 .legend .lg-row { display: flex; gap: 6px; align-items: flex-start; margin: 5px 0; font-size: 0.8rem; line-height: 1.15; }
 .legend .lg-row .sw { flex: 0 0 12px; width: 12px; height: 12px; margin-top: 2px; border-radius: 2px; box-sizing: border-box; outline: 1px solid rgba(0,0,0,.15); }
 .legend .lg-ha { color: var(--wcso-muted); font-size: 0.72rem; }
+
+/* ---------- Choice buttons (Dec 2026): equal, side by side, one style everywhere ---------- */
+/* Segmented controls (study area, wetland source): a two-column grid of equal buttons */
+.st-key-wcso_area_kind, .st-key-wcso_obj_src { width: 100% !important; }
+[data-testid="stButtonGroup"]:has(button[data-variant="segmented_control"]) { width: 100% !important; }
+[data-testid="stButtonGroup"]:has(button[data-variant="segmented_control"]) > div { max-width: none !important; }
+[data-testid="stButtonGroup"]:has(button[data-variant="segmented_control"]) > div {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+[data-testid="stButtonGroup"] button[data-variant="segmented_control"] {
+  width: 100%;
+  min-height: 38px;
+  margin: 0 !important;
+  padding: 6px 10px !important;
+  justify-content: center;
+  text-align: center;
+  white-space: nowrap;
+  font-size: 0.92rem;
+  background-color: var(--wcso-surface);
+  border: 1px solid var(--wcso-line) !important;
+  border-radius: var(--wcso-radius) !important;
+  box-shadow: 0 1px 2px rgba(23, 32, 27, 0.05);
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+/* The Show switch above the results stays compact */
+.st-key-wcso_colour_by [data-testid="stButtonGroup"] { width: auto !important; }
+.st-key-wcso_colour_by [data-testid="stButtonGroup"] > div {
+  grid-template-columns: repeat(2, max-content);
+}
+.st-key-wcso_colour_by [data-testid="stButtonGroup"] button { min-width: 130px; }
+
+/* Pills (pilot county): rounded, evenly spaced */
+[data-testid="stButtonGroup"]:has(button[data-variant="pills"]) > div { gap: 6px; }
+[data-testid="stButtonGroup"] button[data-variant="pills"] {
+  border-radius: 999px !important;
+  padding: 4px 16px !important;
+  border: 1px solid var(--wcso-line) !important;
+  background-color: var(--wcso-surface);
+  box-shadow: 0 1px 2px rgba(23, 32, 27, 0.05);
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+/* Hover on any unselected choice button */
+[data-testid="stButtonGroup"] button[data-variant]:not([data-selected="true"]):hover {
+  background-color: var(--wcso-green-tint) !important;
+  border-color: var(--wcso-green) !important;
+  color: var(--wcso-green) !important;
+}
+/* Run, Reset and download buttons: same height and corners as the choice buttons */
+button[data-testid="stBaseButton-primary"],
+button[data-testid="stBaseButton-secondary"],
+[data-testid="stDownloadButton"] button {
+  min-height: 40px;
+  box-shadow: 0 1px 2px rgba(23, 32, 27, 0.06);
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+/* Advanced settings: two equal number boxes */
+.st-key-wcso_minha, .st-key-wcso_maxn { width: 100%; }
