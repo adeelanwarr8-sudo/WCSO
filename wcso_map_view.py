@@ -43,8 +43,8 @@ OBJECT_COLOR = "#38d9c0"   # real NMD objects before the change analysis (no pri
 
 
 def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi: dict | None = None,
-              aoi_clipped: dict | None = None, objects: dict | None = None,
-              colour_by: str = "Vegetation type") -> folium.Map:
+              aoi_clipped: dict | None = None) -> folium.Map:
+    """The fixed part of the map: imagery, pilot counties, study area and drawing tools."""
     m = folium.Map(location=center, zoom_start=zoom, tiles=None, control_scale=True)
     # Base layers: only one is shown at a time (imagery first, it suits mires best)
     folium.TileLayer(
@@ -61,7 +61,6 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
                 "dashArray": "6 6" if preview else None, "fill": True,
                 "fillColor": "#1f5c45", "fillOpacity": 0.06 if sel else 0.02}
 
-    has_objects = bool(objects and objects.get("features"))
     folium.GeoJson(
         load_pilot_counties(), name="Pilot counties (SCB)",
         style_function=county_style,
@@ -69,6 +68,41 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
         interactive=False,
     ).add_to(m)
 
+    if aoi:
+        folium.GeoJson(
+            aoi, name="Drawn study area",
+            style_function=lambda f: {"color": "#ffffff", "weight": 3, "dashArray": "8 6", "fill": True,
+                                      "fillColor": "#ffffff", "fillOpacity": 0.05},
+        ).add_to(m)
+        if aoi_clipped:
+            folium.GeoJson(
+                aoi_clipped, name="Study area kept (inside pilot county)",
+                style_function=lambda f: {"color": "#ffffff", "weight": 3, "fill": True,
+                                          "fillColor": "#ffffff", "fillOpacity": 0.18},
+            ).add_to(m)
+        b = shape(aoi["geometry"]).bounds
+        m.fit_bounds([[b[1], b[0]], [b[3], b[2]]], padding=(20, 20))
+
+    for label in ("CIR baseline (step 3)", "CIR recent (step 3)", "ΔNDVI (step 3)", "ΔNDMI (step 3)",
+                  "NMD2023 vegetation types (step 3)"):
+        folium.FeatureGroup(name=label, show=False).add_to(m)
+
+    Draw(
+        export=False,
+        draw_options={"polyline": False, "circle": False, "marker": False, "circlemarker": False,
+                      "polygon": {"allowIntersection": False, "shapeOptions": {"color": "#ffffff", "weight": 3,
+                                                                              "dashArray": "8 6"}},
+                      "rectangle": {"shapeOptions": {"color": "#ffffff", "weight": 3, "dashArray": "8 6"}}},
+        edit_options={"edit": True, "remove": True},
+    ).add_to(m)
+    return m
+
+
+def objects_layer(objects: dict | None, show_results: bool, colour_by: str) -> folium.FeatureGroup:
+    """The only part of the map that changes after a run. Passed to st_folium as feature_group_to_add, so a
+    change of colouring or results updates these polygons in place: the base map is not rebuilt, and the
+    user's zoom and position are kept."""
+    m = folium.FeatureGroup(name="Mire objects")
     if objects and objects.get("features"):
         by_priority = colour_by == "Priority"
 
@@ -104,43 +138,16 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
                 aliases=["Object", "Priority", "Flags", "Dominant type", "Area (ha)"]),
         ).add_to(m)
 
-    if aoi:
-        folium.GeoJson(
-            aoi, name="Drawn study area",
-            style_function=lambda f: {"color": "#ffffff", "weight": 3, "dashArray": "8 6", "fill": True,
-                                      "fillColor": "#ffffff", "fillOpacity": 0.05},
-        ).add_to(m)
-        if aoi_clipped:
-            folium.GeoJson(
-                aoi_clipped, name="Study area kept (inside pilot county)",
-                style_function=lambda f: {"color": "#ffffff", "weight": 3, "fill": True,
-                                          "fillColor": "#ffffff", "fillOpacity": 0.18},
-            ).add_to(m)
-        b = shape(aoi["geometry"]).bounds
-        m.fit_bounds([[b[1], b[0]], [b[3], b[2]]], padding=(20, 20))
-
-    for label in ("CIR baseline (step 3)", "CIR recent (step 3)", "ΔNDVI (step 3)", "ΔNDMI (step 3)",
-                  "NMD2023 vegetation types (step 3)"):
-        folium.FeatureGroup(name=label, show=False).add_to(m)
-
-    Draw(
-        export=False,
-        draw_options={"polyline": False, "circle": False, "marker": False, "circlemarker": False,
-                      "polygon": {"allowIntersection": False, "shapeOptions": {"color": "#ffffff", "weight": 3,
-                                                                              "dashArray": "8 6"}},
-                      "rectangle": {"shapeOptions": {"color": "#ffffff", "weight": 3, "dashArray": "8 6"}}},
-        edit_options={"edit": True, "remove": True},
-    ).add_to(m)
-    folium.LayerControl(collapsed=True).add_to(m)
     return m
 
 
 def render_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi: dict | None = None,
                aoi_clipped: dict | None = None, objects: dict | None = None, colour_by: str = "Vegetation type",
                key: str = "wcso_map"):
-    m = build_map(center, zoom, show_results, selected_pilot, aoi, aoi_clipped, objects, colour_by)
-    return st_folium(m, height=520, use_container_width=True, key=key,
-                     returned_objects=["all_drawings"])
+    m = build_map(center, zoom, show_results, selected_pilot, aoi, aoi_clipped)
+    layer = objects_layer(objects, show_results, colour_by)
+    return st_folium(m, height=520, use_container_width=True, key=key, returned_objects=["all_drawings"],
+                     feature_group_to_add=layer, layer_control=folium.LayerControl(collapsed=True))
 
 
 def pilot_view(pilot: str):
