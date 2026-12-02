@@ -1,6 +1,8 @@
 """Page styling and small HTML building blocks."""
 from pathlib import Path
 
+import html
+
 import streamlit as st
 
 from wcso_config import COLORS, PRIORITY_COLORS
@@ -30,9 +32,11 @@ CSS = f"""
 .ok-text {{ color:#1f6b3f; font-weight:600; }}
 .reco {{ background:#e8f1fb; border:1px solid #b9d3ee; border-radius:8px; padding:9px 12px;
          font-size:0.82rem; color:#173a5e; line-height:1.45; }}
-.kpi {{ background:#fff; border:1px solid {COLORS['line']}; border-radius:10px; padding:12px 14px; }}
-.kpi .lbl {{ font-size:0.78rem; color:{COLORS['muted']}; }}
-.kpi .val {{ font-size:1.6rem; font-weight:700; color:{COLORS['ink']}; line-height:1.2; }}
+.kpi {{ background:#fff; border:1px solid {COLORS['line']}; border-top:4px solid transparent; border-radius:10px;
+        padding:10px 14px; height:86px; box-sizing:border-box; overflow:hidden; }}
+.kpi .lbl {{ font-size:0.78rem; color:{COLORS['muted']}; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
+.kpi .val {{ font-size:1.6rem; font-weight:700; color:{COLORS['ink']}; line-height:1.2; margin-top:4px;
+             white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
 .runline {{ font-size:0.8rem; color:{COLORS['muted']}; margin:6px 0 10px 0; }}
 .legend {{ font-size:0.8rem; line-height:1.9; }}
 .legend span.sw {{ display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:7px;
@@ -89,9 +93,10 @@ def step(num: int, title: str, status: str | None = None):
 
 
 def kpi(label: str, value: str, color: str | None = None):
-    top = f"border-top:4px solid {color};" if color else ""
-    st.markdown(f'<div class="kpi" style="{top}"><div class="lbl">{label}</div><div class="val">{value}</div></div>',
-                unsafe_allow_html=True)
+    top = f"border-top-color:{color};" if color else ""
+    tip = html.escape(f"{label}: {value}", quote=True)
+    st.markdown(f'<div class="kpi" style="{top}" title="{tip}"><div class="lbl">{html.escape(label)}</div>'
+                f'<div class="val">{html.escape(value)}</div></div>', unsafe_allow_html=True)
 
 
 def priority_legend():
