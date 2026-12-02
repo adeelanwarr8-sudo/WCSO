@@ -20,18 +20,17 @@ def test_initial_load_has_five_steps_and_disabled_run():
     assert len(at.tabs) == 0  # no results before a run
 
 
-def test_demo_site_and_derived_objects_enable_run_and_show_results():
+def test_without_ee_nothing_runs_and_no_example_data():
     at = _new()
     at.segmented_control(key="wcso_area_kind").set_value("Demo site").run()
     at.segmented_control(key="wcso_obj_src").set_value("Derive from NMD wetland").run()
-    run = [b for b in at.button if b.label.startswith("▶")][0]
-    assert not run.disabled
-    run.click().run()
-    assert not at.exception, at.exception
-    assert [t.label for t in at.tabs] == ["Ranked objects", "Change by vegetation type", "Flag summary",
-                                         "Object detail", "Method"]
-    assert len(at.dataframe) >= 3
-
+    assert [b for b in at.button if b.label.startswith("▶")][0].disabled
+    assert any("Earth Engine is not connected, so screening cannot run" in m.value for m in at.markdown)
+    assert any("Screening needs Earth Engine" in c.value for c in at.caption)
+    assert len(at.tabs) == 0
+    text = " ".join(m.value for m in at.markdown) + " ".join(c.value for c in at.caption)
+    for word in ("Example data", "example results", "UI preview", "in development"):
+        assert word not in text, word
 
 def test_every_area_option_renders():
     at = _new()
@@ -55,18 +54,20 @@ def test_drawn_area_is_measured():
     assert 50 < a < 60  # ~6.0 km x ~8.9 km
 
 
-def test_reset_clears_results():
+def test_reset_clears_results(monkeypatch):
+    _connected(monkeypatch)
+    import wcso_ee
+    monkeypatch.setattr(wcso_ee, "screen_objects", _fake_change)
     at = _new()
     at.segmented_control(key="wcso_area_kind").set_value("Demo site").run()
-    at.segmented_control(key="wcso_obj_src").set_value("Derive from NMD wetland").run()
     [b for b in at.button if b.label.startswith("▶")][0].click().run()
-    assert len(at.tabs) == 5
+    assert any("Live · mire objects" in m.value for m in at.markdown)
     [b for b in at.button if b.label == "Reset"][0].click().run()
     assert not at.exception, at.exception
-    assert len(at.tabs) == 0
+    assert not any("Live · mire objects" in m.value for m in at.markdown)
 
-
-def test_bounding_box_size_limits():
+def test_bounding_box_size_limits(monkeypatch):
+    _connected(monkeypatch)
     at = _new()
     at.segmented_control(key="wcso_area_kind").set_value("Bounding box").run()
     at.segmented_control(key="wcso_obj_src").set_value("Derive from NMD wetland").run()
@@ -122,7 +123,8 @@ def test_county_check_inside_clipped_outside_too_small():
     assert n["county"] == "Norrbotten" and n["county_status"] == "preview"
 
 
-def test_drawing_in_dalarna_switches_pilot_and_clips():
+def test_drawing_in_dalarna_switches_pilot_and_clips(monkeypatch):
+    _connected(monkeypatch)
     at = _new()
     at.session_state["wcso_map"] = {"all_drawings": [_rect(16.0, 60.95, 16.3, 61.05)]}
     at.run()
@@ -220,6 +222,7 @@ def _connected(monkeypatch):
     monkeypatch.setattr(wcso_ee, "wetland_in_area",
                         lambda c, g: {"by_code": {213: 450.0}, "wetland_ha": 450.0, "seconds": 0.5})
     monkeypatch.setattr(wcso_ee, "derive_objects", _fake_objects)
+    monkeypatch.setattr(wcso_ee, "natura_site_by_name", lambda kind, name: None)
 
 
 def test_run_with_ee_shows_live_objects_not_examples(monkeypatch):
@@ -248,14 +251,6 @@ def test_changing_area_after_run_asks_to_run_again(monkeypatch):
     at.run()
     assert any("changed since the last run" in i.value for i in at.info)
     assert len(at.tabs) == 0
-
-
-def test_without_ee_run_still_shows_labelled_examples():
-    at = _new()
-    at.segmented_control(key="wcso_area_kind").set_value("Demo site").run()
-    at.segmented_control(key="wcso_obj_src").set_value("Derive from NMD wetland").run()
-    [b for b in at.button if b.label.startswith("▶")][0].click().run()
-    assert len(at.tabs) == 5
 
 
 # ------------------------------------------------------------------ step 3a: Sentinel-2 change (stand-in)
@@ -478,3 +473,71 @@ def test_user_objects_are_clipped_filtered_and_typed(monkeypatch):
     assert props[0]["type"] == "Fastmattemyr, mager" and props[0]["wetland_share"] == 80
     assert props[1]["code"] == 0 and props[1]["type"] == "Ej öppen våtmark i NMD"
     assert 600 < props[0]["area_ha"] < 700                     # clipped to the study area (half of ~1340 ha)
+
+
+# ------------------------------------------------------------------ phase 3, step 15: errors, limits, caching
+def test_error_messages_are_plain_language():
+    from wcso_ee import explain_error
+    assert explain_error(TimeoutError("Computation timed out.")).startswith("Earth Engine took too long")
+    assert explain_error("EEException: Too many concurrent aggregations.").startswith("Earth Engine is busy")
+    assert explain_error("EEException: Asset 'x' not found.").startswith("Earth Engine could not read an asset")
+    assert explain_error("EEException: User memory limit exceeded.").startswith("Earth Engine ran out of memory")
+    assert "Technical detail: ValueError: odd" in explain_error(ValueError("odd"))
+
+
+def test_failed_results_are_not_cached_but_good_ones_are():
+    import wcso_ee
+    calls = []
+
+    @wcso_ee._cached(ttl=60, max_entries=5)
+    def flaky(x):
+        calls.append(x)
+        if len(calls) == 1:
+            raise wcso_ee._NotCached({"error": "timed out"})
+        return {"ok": x}
+
+    assert flaky(1) == {"error": "timed out"}      # failure is returned …
+    assert flaky(1) == {"ok": 1}                   # … but not stored: the next call tries again
+    assert flaky(1) == {"ok": 1} and len(calls) == 2   # success is stored: no third request
+
+
+def _run_demo(at):
+    at.segmented_control(key="wcso_area_kind").set_value("Demo site").run()
+    [b for b in at.button if b.label.startswith("▶")][0].click().run()
+    assert not at.exception, at.exception
+
+
+def test_timeout_during_run_gives_a_clear_message(monkeypatch):
+    _connected(monkeypatch)
+    import wcso_ee
+
+    def boom(*a):
+        raise TimeoutError("Computation timed out.")
+    monkeypatch.setattr(wcso_ee, "derive_objects", boom)
+    at = _new()
+    _run_demo(at)
+    assert any("The run did not finish. Earth Engine took too long" in e.value for e in at.error)
+
+
+def test_empty_area_explains_why(monkeypatch):
+    _connected(monkeypatch)
+    import wcso_ee
+    monkeypatch.setattr(wcso_ee, "derive_objects", lambda *a: {
+        "geojson": {"type": "FeatureCollection", "features": []}, "n_found": 0, "seconds": 0.4})
+    at = _new()
+    _run_demo(at)
+    assert any("no single patch of one vegetation type reaches the minimum size" in w.value for w in at.warning)
+    monkeypatch.setattr(wcso_ee, "wetland_in_area", lambda c, g: {"by_code": {}, "wetland_ha": 0.0, "seconds": 0.1})
+    at = _new()
+    _run_demo(at)
+    assert any("no NMD2023 open wetland in this study area" in w.value for w in at.warning)
+
+
+def test_capped_object_count_is_explained(monkeypatch):
+    _connected(monkeypatch)
+    import wcso_ee
+    monkeypatch.setattr(wcso_ee, "derive_objects", lambda *a: {**_fake_objects(*a), "n_found": 1234})
+    monkeypatch.setattr(wcso_ee, "screen_objects", _fake_change)
+    at = _new()
+    _run_demo(at)
+    assert any("1,234 objects reach the minimum size; the 2 largest are screened" in c.value for c in at.caption)

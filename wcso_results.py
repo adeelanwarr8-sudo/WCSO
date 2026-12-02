@@ -1,4 +1,4 @@
-"""Right-column results: KPI cards, run line and the five result tabs (example data)."""
+"""Right-column results: KPI cards, run line, result tabs and the vegetation-type summary."""
 from __future__ import annotations
 
 import json
@@ -7,7 +7,6 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-import wcso_mock_data as md
 from wcso_config import MONTHS, NMD_WETLAND_NAMES, PRIORITY_COLORS, PRIORITY_ORDER, nmd_color
 from wcso_styles import kpi
 
@@ -42,36 +41,18 @@ Global Forest Change, SCB county boundaries (CC0).*
 """
 
 
-def empty_state():
-    st.markdown(
-        '<div class="empty"><b>No results yet.</b> 1 · Draw a study area on the map or choose one in step 1 · '
-        '2 · Choose mire objects · 3 · Check the season · then <b>▶ Run screening</b>.<br>'
-        'This UI preview shows example results; the satellite analysis is added step by step.</div>',
-        unsafe_allow_html=True)
-
-
-def kpi_row(df: pd.DataFrame):
-    counts = df["Priority"].value_counts()
-    cols = st.columns(5)
-    with cols[0]:
-        kpi("Objects screened", f"{len(df)}")
-    with cols[1]:
-        kpi("High", f"{counts.get('High', 0)}", PRIORITY_COLORS["High"])
-    with cols[2]:
-        kpi("Medium", f"{counts.get('Medium', 0)}", PRIORITY_COLORS["Medium"])
-    with cols[3]:
-        kpi("Low", f"{counts.get('Low', 0)}", PRIORITY_COLORS["Low"])
-    with cols[4]:
-        kpi("Area screened", f"{df['Area (ha)'].sum():,.0f} ha")
-
-
-def run_line(area: dict, periods: dict):
-    months = ", ".join(MONTHS[m] for m in periods["months"]) or "no months"
-    st.markdown(
-        f'<div class="runline">{"" if area["label"] == area["pilot"] else area["label"] + " · "}{area["pilot"]} pilot · '
-        f'yearly {periods["years"][0]}–{periods["years"][-1]} · trend + {periods["base"][0]}–{periods["base"][1]} vs '
-        f'{periods["recent"][0]}–{periods["recent"][1]} · {months} · forest loss to 2025 · '
-        f'<span class="example-badge">Example data</span></div>', unsafe_allow_html=True)
+def empty_state(ee_ok: bool = True):
+    if ee_ok:
+        st.markdown(
+            '<div class="empty"><b>No results yet.</b> 1 · Choose a study area in step 1 (or draw one on the map) · '
+            '2 · Choose the mire objects · 3 · Check the season · then <b>▶ Run screening</b>. '
+            'A demo site gives a result with one press of Run.</div>', unsafe_allow_html=True)
+    else:
+        st.markdown(
+            '<div class="empty"><b>Earth Engine is not connected, so screening cannot run.</b> All analysis runs '
+            'live on Google Earth Engine (NMD2023, Sentinel-1/2, Dynamic World, Hansen forest loss), so results '
+            'appear only once it is connected. See <i>Earth Engine status</i> under step 5 for the reason.</div>',
+            unsafe_allow_html=True)
 
 
 def _priority_cell_style(v):
@@ -82,88 +63,19 @@ def _priority_cell_style(v):
     return f"background-color:{c};color:{fg};font-weight:600"
 
 
-def _as_text(df: pd.DataFrame, fmt: dict) -> pd.DataFrame:
-    """Display copy: format numbers as text and show missing values as an en dash."""
-    out = df.copy()
-    for col, f in fmt.items():
-        out[col] = [("–" if pd.isna(v) else f.format(v)) for v in out[col]]
-    return out
-
-
-def tabs(df: pd.DataFrame):
-    t1, t2, t3, t4, t5 = st.tabs(["Ranked objects", "Change by vegetation type", "Flag summary",
-                                  "Object detail", "Method"])
-
-    with t1:
-        d = df.copy()
-        d["Priority"] = pd.Categorical(d["Priority"], PRIORITY_ORDER, ordered=True)
-        d = d.sort_values(["Priority", "Score"], ascending=[True, False])
-        shown = _as_text(d, {"NDVI trend /yr": "{:+.4f}", "ΔNDVI": "{:+.3f}", "ΔNDMI": "{:+.3f}",
-                             "ΔDW trees": "{:.2f}", "Edge loss": "{:.2f}", "Converted": "{:.2f}",
-                             "Area (ha)": "{:.1f}", "Score": "{:.0f}", "Usable summers": "{:.0f}/8"})
-        styled = shown.style.map(_priority_cell_style, subset=["Priority"])
-        st.dataframe(styled, hide_index=True, width="stretch", height=360)
-        c1, c2, c3, c4 = st.columns(4)
-        c1.download_button("⬇ Table (CSV)", d.to_csv(index=False).encode("utf-8"), "wcso_screening.csv",
-                           "text/csv", width="stretch")
-        c2.download_button("⬇ Objects (GeoJSON)", md.example_geojson_bytes(), "wcso_screening.geojson",
-                           "application/geo+json", width="stretch")
-        c3.download_button("⬇ By vegetation type (CSV)", md.by_vegetation_type().to_csv(index=False).encode("utf-8"),
-                           "wcso_by_vegetation_type.csv", "text/csv", width="stretch")
-        c4.download_button("⬇ Flag summary (CSV)", md.flag_summary().to_csv(index=False).encode("utf-8"),
-                           "wcso_flags.csv", "text/csv", width="stretch")
-
-    with t2:
-        st.markdown("**Firm, low-grass mire shows the most drying; tall-grass mire the most encroachment** "
-                    '<span class="example-badge">Example data</span>', unsafe_allow_html=True)
-        vt = md.by_vegetation_type()
-        st.dataframe(_as_text(vt, {"Area (ha)": "{:.0f}", "Mean ΔNDVI": "{:+.3f}", "Mean ΔNDMI": "{:+.3f}",
-                                   "Encroachment %": "{:.0f}", "Drying %": "{:.0f}", "Edge clear-cut %": "{:.0f}",
-                                   "Conversion %": "{:.0f}", "Any flag %": "{:.0f}"}),
-                     hide_index=True, width="stretch")
-        chart_df = vt.dropna(subset=["Any flag %"]).copy()
-        chart_df["Type"] = chart_df["Code"] + " " + chart_df["Vegetation type"]
-        chart = (alt.Chart(chart_df).mark_bar(color="#d9822b", cornerRadiusEnd=3)
-                 .encode(x=alt.X("Any flag %:Q", title="Share of area with any flag (%)", scale=alt.Scale(domain=[0, 40])),
-                         y=alt.Y("Type:N", sort="-x", title=None, axis=alt.Axis(labelLimit=260)),
-                         tooltip=["Type", "Area (ha)", "Any flag %", "Encroachment %", "Drying %"])
-                 .properties(height=260))
-        st.altair_chart(chart, width="stretch")
-        st.caption("Vegetation types: NMD2023 v2.1 (Naturvårdsverket), open-wetland subdivision by Brockmann "
-                   "Geomatics. A pixel can meet more than one flag. Code 200 = open wetland without a type.")
-
-    with t3:
-        fs = md.flag_summary()
-        c1, c2 = st.columns([1, 1])
-        c1.dataframe(fs, hide_index=True, width="stretch")
-        c2.altair_chart(
-            alt.Chart(fs).mark_bar(color="#1f5c45", cornerRadiusEnd=3)
-            .encode(x=alt.X("Area (ha):Q"), y=alt.Y("Flag:N", sort="-x", title=None), tooltip=list(fs.columns))
-            .properties(height=200), width="stretch")
-
-    with t4:
-        ids = df["Object"].tolist()
-        labels = {r["Object"]: f"#{r['Object']} · {r['Priority']} · {r['Area (ha)']:.1f} ha"
-                  for r in df.to_dict("records")}
-        oid = st.selectbox("Object", ids, format_func=lambda o: labels.get(o, str(o)), key="wcso_obj")
-        row = df[df["Object"] == oid].iloc[0]
-        st.caption(f"Flags: {row['Flags']} · dominant type: {row['Dominant type']}")
-        c1, c2 = st.columns([3, 2])
-        ts = md.object_series(oid)
-        c1.altair_chart(
-            alt.Chart(ts).mark_line(point=True)
-            .encode(x=alt.X("Year:O", title=None), y=alt.Y("Value:Q", title="Summer median"),
-                    color=alt.Color("Index:N", title=None), tooltip=["Year", "Index", "Value"])
-            .properties(height=260, title="Yearly summer series 2019–2026 (example)"), width="stretch")
-        mix = md.object_veg_mix(oid)
-        c2.altair_chart(
-            alt.Chart(mix).mark_bar(color="#4f8a6b", cornerRadiusEnd=3)
-            .encode(x=alt.X("Share %:Q"), y=alt.Y("Vegetation type:N", sort="-x", title=None),
-                    tooltip=list(mix.columns))
-            .properties(height=260, title="Vegetation-type mix (example)"), width="stretch")
-
-    with t5:
-        st.markdown(METHOD_MD)
+def no_objects_message(area: dict, objects: dict) -> str:
+    """Why a run found no mire objects, and what to change."""
+    min_ha = objects.get("min_ha", 0)
+    if objects.get("source") == "Derive from NMD wetland":
+        ha = (area.get("nmd") or {}).get("wetland_ha")
+        if ha is not None and ha <= 0:
+            return ("There is no NMD2023 open wetland in this study area, so there are no mire objects to screen. "
+                    "Choose an area with mires: a demo site or a Natura 2000 wetland site, for example.")
+        have = f"NMD2023 maps {ha:,.0f} ha of open wetland here, but" if ha else "In this study area"
+        return (f"{have} no single patch of one vegetation type reaches the minimum size of {min_ha:g} ha. "
+                "Lower the minimum size in step 2, or choose a larger or more mire-rich area.")
+    return (f"None of your polygons overlaps the study area by at least {min_ha:g} ha. Check that the polygons "
+            "lie inside the study area (and their coordinate system), or lower the minimum size in step 2.")
 
 
 # ------------------------------------------------------------------ live NMD objects and change analysis
@@ -255,6 +167,9 @@ def live_run_line(area: dict, objects: dict, periods: dict, real: dict, df: pd.D
         short = {"s2": "S2", "dw": "DW", "edge": "Hansen", "s1": "S1"}
         parts = " / ".join(f"{short[k]} {secs[k]:.0f}" for k in ("s2", "dw", "edge", "s1") if k in secs)
         timing += f" · indicators {secs.get('total', 0):.0f} s side by side ({parts} s)"
+    wall = real.get("wall_seconds")
+    if wall is not None and wall < 2 and real.get("seconds", 0) + secs.get("total", 0) > 3:
+        timing = f"repeat run, from cache in {wall:.1f} s (first run: {timing})"
     sources = [SOURCE_NAMES[k] for k in ("s2", "dw", "edge", "s1") if k in secs]
     extra = f" · ring {ch.get('ring_m', periods.get('edge_m', 100))} m" if "edge" in secs else ""
     badges = LIVE_BADGE_OBJ + (LIVE_BADGE_CHG if has_change(df) else "")
@@ -285,9 +200,6 @@ def live_tabs(real: dict, df: pd.DataFrame):
     tabs_ = st.tabs(names)
 
     with tabs_[0]:
-        if real["n_found"] > len(df):
-            st.caption(f"{real['n_found']} patches reach the minimum size; the {len(df)} largest are kept. "
-                       "Raise the minimum size or use a smaller area to keep all of them.")
         cols = ["Object", "Priority", "Score", "Flags", "Evidence", "NMD type", "Area (ha)", "Your id",
                 "NMD wetland %", *CHANGE_COLS] if change \
             else ["Object", "Area (ha)", "NMD type", "NMD code", "Your id", "NMD wetland %", "Priority", *CHANGE_COLS]

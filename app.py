@@ -1,11 +1,14 @@
 """Wetland Change Screening Observatory (WCSO) · Streamlit interface.
 
-Step 1: the user interface. Step 2a: the study area is checked against the pilot counties and clipped to them.
-"Run screening" still shows clearly labelled example results; Earth Engine analysis is added step by step.
+A study area (drawn, Natura 2000 site, box, uploaded or demo) is checked against the pilot counties and clipped
+to them; mire objects (NMD2023-derived, uploaded or an Earth Engine asset) are screened for change 2019–2026 with
+Sentinel-2, Dynamic World, Sentinel-1 and Hansen forest loss on Google Earth Engine. Without Earth Engine the app
+says so and runs nothing: it holds no example data.
 
 Run:  streamlit run app.py
 """
 import json
+import time
 
 import streamlit as st
 
@@ -15,7 +18,6 @@ import wcso_results as results
 from wcso_aoi import check_feature
 from wcso_config import ANALYSIS_YEARS, APP_TITLE, DEMO_SITES, PILOTS
 from wcso_map_view import render_map
-from wcso_mock_data import ranked_objects
 from wcso_styles import header, inject_css, priority_legend
 
 st.set_page_config(page_title=APP_TITLE, page_icon="🌿", layout="wide")
@@ -55,7 +57,7 @@ with left:
     periods = panels.periods_panel(area["lat"])
     thresholds = panels.thresholds_panel()
     ready = area["ready"] and objects["ready"] and periods["ready"]
-    run, reset = panels.run_panel(ready)
+    run, reset = panels.run_panel(ready, ee_ok=EE["ok"])
     panels.ee_status_panel(EE)
 
 if reset:
@@ -96,12 +98,12 @@ def find_objects(area: dict, objects: dict) -> dict:
                                              float(objects["min_ha"]), int(objects["max_n"]), objects["source"])
 
 
-if run:
-    st.session_state[f"{P}has_results"] = True
+if run and live_possible:
     st.session_state[f"{P}run_area"] = area
     st.session_state[f"{P}run_periods"] = periods
     st.session_state[f"{P}run_objects"] = objects
-    if live_possible:
+    t_run = time.time()
+    try:
         real = find_objects(area, objects)
         if real.get("geojson", {}).get("features"):
             n = len(real["geojson"]["features"])
@@ -110,13 +112,13 @@ if run:
                 real["change"] = wcso_ee.screen_objects(
                     json.dumps(real["geojson"], sort_keys=True), tuple(periods["months"]), tuple(ANALYSIS_YEARS),
                     int(periods["edge_m"]), bool(periods["s1"]))
-        st.session_state[f"{P}real"] = {**real, "geom_key": geom_key(area),
-                                         "settings": run_settings(objects, periods)}
-    else:
-        st.session_state.pop(f"{P}real", None)
+    except Exception as exc:                 # never crash the page: say what happened and how to go on
+        real = {"error": wcso_ee.explain_error(exc)}
+    real["wall_seconds"] = time.time() - t_run
+    st.session_state[f"{P}real"] = {**real, "geom_key": geom_key(area),
+                                     "settings": run_settings(objects, periods)}
     st.rerun()
 
-has_results = st.session_state.get(f"{P}has_results", False)
 real = st.session_state.get(f"{P}real")
 stale = bool(real) and (real["geom_key"] != geom_key(area) or real["settings"] != run_settings(objects, periods))
 live = bool(real) and not stale and "geojson" in real
@@ -125,8 +127,6 @@ live = bool(real) and not stale and "geojson" in real
 if area["kind"] == "Demo site" and st.session_state.get(f"{P}demo") in DEMO_SITES:
     d = DEMO_SITES[st.session_state[f"{P}demo"]]
     center, zoom = d["center"], d["zoom"]
-elif has_results and not real:
-    center, zoom = DEMO_SITES["Store Mosse (Jönköping)"]["center"], 12
 else:
     center, zoom = PILOTS[area["pilot"]]["center"], PILOTS[area["pilot"]]["zoom"]
 
@@ -135,7 +135,7 @@ with right:
         st.info("The study area, object settings, season, edge ring or Sentinel-1 choice changed since the last run. "
                 "Press **▶ Run screening** again.")
     elif real and "error" in real:
-        st.error(f"Finding mire objects failed: {real['error']}")
+        st.error(f"The run did not finish. {real['error']}")
     elif live:
         live_df = results.live_frame(real, thresholds)
         view = "Vegetation type"
@@ -149,17 +149,18 @@ with right:
         results.live_run_line(st.session_state.get(f"{P}run_area", area),
                               st.session_state.get(f"{P}run_objects", objects),
                               st.session_state.get(f"{P}run_periods", periods), real, live_df)
-        if not real["geojson"]["features"]:
-            st.warning("No mire object in this area reaches the minimum size. "
-                       "Lower the minimum size in step 2 or choose another area.")
+        n_obj = len(real["geojson"]["features"])
+        if not n_obj:
+            st.warning(results.no_objects_message(st.session_state.get(f"{P}run_area", area),
+                                                  st.session_state.get(f"{P}run_objects", objects)))
         elif "error" in (real.get("change") or {}):
-            st.error(f"The change analysis failed: {real['change']['error']}")
-    elif has_results:
-        df = ranked_objects()
-        results.kpi_row(df)
-        results.run_line(st.session_state.get(f"{P}run_area", area), st.session_state.get(f"{P}run_periods", periods))
+            st.error(f"The change analysis failed. {real['change']['error']}")
+        elif real.get("n_found", 0) > n_obj:
+            st.caption(f"{real['n_found']:,} objects reach the minimum size; the {n_obj:,} largest are screened. "
+                       "To include more, raise Max. objects in step 2, or raise the minimum size or use a smaller "
+                       "area to focus on the largest.")
     else:
-        results.empty_state()
+        results.empty_state(EE["ok"])
 
     mc, lc = st.columns([5, 1])
     with mc:
@@ -170,7 +171,7 @@ with right:
         else:   # bounding box: show the part that is analysed
             map_aoi, map_clipped = area.get("geometry"), None
         colour_by = view if live else "Vegetation type"
-        render_map(center, zoom, show_results=has_results and not real, selected_pilot=area["pilot"],
+        render_map(center, zoom, selected_pilot=area["pilot"],
                    aoi=map_aoi, aoi_clipped=map_clipped,
                    objects=results.coloured_geojson(real, live_df) if live else None,
                    colour_by=colour_by, key=MAP_KEY)
@@ -186,5 +187,3 @@ with right:
         results.type_summary(live_df)
     elif live:
         results.live_tabs(real, live_df)
-    elif has_results and not real:
-        results.tabs(df)

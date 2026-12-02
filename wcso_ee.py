@@ -28,6 +28,66 @@ JSON_KEYS = ("EE_SERVICE_ACCOUNT_JSON", "EE_KEY", "EE_KEY_JSON", "GOOGLE_APPLICA
              "service_account_json", "ee_key", "gee_key", "GEE_KEY", "SERVICE_ACCOUNT_JSON")
 
 
+# ------------------------------------------------------------------ errors and caching
+EE_DEADLINE_MS = 240_000     # one Earth Engine request may take at most 4 minutes, then it fails with a clear message
+
+
+class _NotCached(Exception):
+    """Raised inside a cached function so that a failed or partial result is returned but NOT stored: a passing
+    Earth Engine timeout must not stick for hours, and pressing Run again must try again."""
+
+    def __init__(self, result: dict):
+        super().__init__("result not cached")
+        self.result = result
+
+
+def _cached(ttl: int, max_entries: int):
+    """st.cache_data that stores only complete results (see _NotCached). Repeat runs of the same input are instant."""
+    import functools
+
+    def deco(fn):
+        inner = st.cache_data(ttl=ttl, show_spinner=False, max_entries=max_entries)(fn)
+
+        @functools.wraps(fn)
+        def outer(*args, **kwargs):
+            try:
+                return inner(*args, **kwargs)
+            except _NotCached as exc:
+                return exc.result
+        outer.clear = inner.clear
+        return outer
+    return deco
+
+
+def explain_error(exc) -> str:
+    """A plain-language message for an Earth Engine (or network) error, with the technical detail at the end."""
+    raw = exc if isinstance(exc, str) else f"{type(exc).__name__}: {exc}"
+    low = raw.lower()
+    if any(k in low for k in ("timed out", "timeout", "deadline", "computation time")):
+        msg = ("Earth Engine took too long for this run. Use a smaller study area, raise the minimum object size or "
+               "lower Max. objects in step 2, then press Run again.")
+    elif "memory" in low:
+        msg = ("Earth Engine ran out of memory for this run. Use a smaller study area, raise the minimum object size "
+               "or lower Max. objects in step 2.")
+    elif any(k in low for k in ("too many concurrent", "429", "quota", "rate limit", "resource exhausted",
+                                "resource_exhausted")):
+        msg = "Earth Engine is busy (too many requests at once). Wait a minute and press Run again."
+    elif any(k in low for k in ("payload size", "request size", "request too large", "too large",
+                                "accumulating over", "5000 elements")):
+        msg = ("The request is too large for Earth Engine: too many or too detailed objects. Raise the minimum "
+               "object size or lower Max. objects in step 2.")
+    elif any(k in low for k in ("not found", "permission", "does not have access", "not authorized",
+                                "access denied", "forbidden")):
+        msg = ("Earth Engine could not read an asset. Check the asset id, and that the asset is shared with the "
+               "service account (see Earth Engine status under step 5).")
+    elif any(k in low for k in ("connection", "unavailable", "503", "502", "500 ", "reset by peer",
+                                "max retries", "temporarily")):
+        msg = "Earth Engine could not be reached just now. Press Run again in a moment."
+    else:
+        msg = "Earth Engine returned an error."
+    return f"{msg} (Technical detail: {raw[:240]})"
+
+
 def _secrets() -> dict:
     try:
         return {k: st.secrets[k] for k in st.secrets.keys()}
@@ -96,6 +156,7 @@ def connect() -> dict:
         creds = ee.ServiceAccountCredentials(key["client_email"], key_data=json.dumps(key))
         project = _project(sec, key)
         ee.Initialize(credentials=creds, project=project)
+        ee.data.setDeadline(EE_DEADLINE_MS)
         ee.Number(1).getInfo()                         # proves the connection works
         return {"ok": True, "email": key["client_email"], "project": project, "where": where}
     except Exception as exc:                           # report, don't crash the page
@@ -119,7 +180,7 @@ def asset_access() -> dict:
     return out
 
 
-@st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=200)
+@_cached(ttl=6 * 3600, max_entries=200)
 def wetland_in_area(county: str, geojson_geometry: str) -> dict:
     """Open-wetland pixels (NMD2023) by code inside the study area.
 
@@ -139,7 +200,7 @@ def wetland_in_area(county: str, geojson_geometry: str) -> dict:
         return {"by_code": dict(sorted(by_code.items())), "wetland_ha": sum(by_code.values()),
                 "seconds": time.time() - t0}
     except Exception as exc:
-        return {"error": f"{type(exc).__name__}: {exc}"[:300], "seconds": time.time() - t0}
+        raise _NotCached({"error": explain_error(exc), "seconds": time.time() - t0})
 
 
 def _features(info) -> list:
@@ -155,7 +216,7 @@ def _features(info) -> list:
     raise ValueError(f"Unexpected Earth Engine result: {str(info)[:200]}")
 
 
-@st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=100)
+@_cached(ttl=6 * 3600, max_entries=100)
 def derive_objects(county: str, geojson_geometry: str, min_ha: float, max_n: int) -> dict:
     """Mire objects = connected patches of ONE NMD2023 open-wetland type inside the study area.
 
@@ -192,7 +253,7 @@ def derive_objects(county: str, geojson_geometry: str, min_ha: float, max_n: int
         return {"geojson": {"type": "FeatureCollection", "features": feats}, "n_found": n_found,
                 "seconds": time.time() - t0}
     except Exception as exc:
-        return {"error": f"{type(exc).__name__}: {exc}"[:400], "seconds": time.time() - t0}
+        raise _NotCached({"error": explain_error(exc), "seconds": time.time() - t0})
 
 
 S2 = "COPERNICUS/S2_SR_HARMONIZED"
@@ -332,7 +393,7 @@ def _edge_rows(fc_in, ring_m: int):
     return out
 
 
-@st.cache_data(ttl=12 * 3600, show_spinner=False, max_entries=50)
+@_cached(ttl=12 * 3600, max_entries=50)
 def screen_objects(objects_geojson: str, months: tuple, years: tuple, ring_m: int, use_s1: bool) -> dict:
     """All indicators per object, the Earth Engine requests run side by side.
 
@@ -361,7 +422,8 @@ def screen_objects(objects_geojson: str, months: tuple, years: tuple, ring_m: in
             except Exception as exc:
                 errors[k] = f"{type(exc).__name__}: {exc}"[:300]
     if "s2" not in out:
-        return {"error": errors.get("s2", "Sentinel-2 request failed"), "seconds": time.time() - t0}
+        raise _NotCached({"error": explain_error(errors.get("s2", "Sentinel-2 request failed")),
+                          "seconds": time.time() - t0})
 
     series, edge = {}, {}
     for obj, p in out["s2"].items():
@@ -372,8 +434,12 @@ def screen_objects(objects_geojson: str, months: tuple, years: tuple, ring_m: in
                            "water": dw.get(f"water_{y}"), "vv": s1.get(f"vv_{y}")} for y in years}
         if "edge" in out and obj in out["edge"]:
             edge[obj] = out["edge"][obj].get("edge_loss")
-    return {"series": series, "edge": edge, "seconds": {**secs, "total": time.time() - t0}, "errors": errors,
-            "ring_m": int(ring_m), "s1": bool(use_s1) and "s1" in out}
+    result = {"series": series, "edge": edge, "seconds": {**secs, "total": time.time() - t0},
+              "errors": {k: explain_error(v) for k, v in errors.items()}, "ring_m": int(ring_m),
+              "s1": bool(use_s1) and "s1" in out}
+    if errors:                     # partial: shown, but not stored, so the next Run asks the failed source again
+        raise _NotCached(result)
+    return result
 
 
 
@@ -384,7 +450,7 @@ CODE_FIELDS = ("SITECODE", "SITE_CODE", "Sitecode", "sitecode", "KOD", "Kod", "l
                "NVRID", "OMRADESKOD", "ID")
 
 
-@st.cache_data(ttl=6 * 3600, show_spinner=False)
+@_cached(ttl=6 * 3600, max_entries=4)
 def natura_layers() -> dict:
     """{asset id: {"ok": True, "kind": SCI|SPA, "name": field, "code": field} | {"ok": False, "kind", "reason"}}."""
     import ee
@@ -403,6 +469,8 @@ def natura_layers() -> dict:
                                 "pre": "WET_PCT" in props and "WET_HA" in props}
             except Exception as exc:
                 out[aid] = {"ok": False, "kind": kind, "reason": f"{type(exc).__name__}: {exc}"[:160]}
+    if not all(v.get("ok") for v in out.values()):
+        raise _NotCached(out)          # an unreadable layer is asked again on the next rerun, not stored for hours
     return out
 
 
@@ -512,7 +580,7 @@ def _wetland_mix(county: str, fc_in: dict) -> dict:
     return out
 
 
-@st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=50)
+@_cached(ttl=6 * 3600, max_entries=50)
 def objects_from_features(county: str, area_geojson: str, features_geojson: str, min_ha: float, max_n: int,
                           source: str) -> dict:
     """User objects (uploaded polygons or an Earth Engine asset already read): clipped to the study area,
@@ -549,7 +617,7 @@ def objects_from_features(county: str, area_geojson: str, features_geojson: str,
                                    wetland_share=round(100 * w), on_mire=bool(c and c < 220))
         return {"geojson": fc, "n_found": n_found, "seconds": time.time() - t0, "source": source}
     except Exception as exc:
-        return {"error": f"{type(exc).__name__}: {exc}"[:400], "seconds": time.time() - t0}
+        raise _NotCached({"error": explain_error(exc), "seconds": time.time() - t0})
 
 
 def _first_id(props: dict) -> str:
@@ -559,7 +627,7 @@ def _first_id(props: dict) -> str:
     return ""
 
 
-@st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=50)
+@_cached(ttl=6 * 3600, max_entries=50)
 def asset_features(asset_id: str, area_geojson: str) -> dict:
     """Polygons of a user's Earth Engine table asset that touch the study area, as WGS84 GeoJSON."""
     import ee
@@ -568,9 +636,11 @@ def asset_features(asset_id: str, area_geojson: str) -> dict:
         fc = ee.FeatureCollection(asset_id).filterBounds(geom)
         n = fc.size().getInfo()
         if n > 5000:
-            return {"error": f"{n:,} polygons of the asset touch the study area; the limit is 5,000. "
-                             "Use a smaller study area."}
+            raise _NotCached({"error": f"{n:,} polygons of the asset touch the study area; the limit is 5,000. "
+                             "Use a smaller study area."})
         fc = fc.map(lambda f: ee.Feature(f.geometry(5).transform("EPSG:4326", 1), f.toDictionary()))
         return {"geojson": fc.getInfo(), "n": n}
+    except _NotCached:
+        raise
     except Exception as exc:
-        return {"error": f"{type(exc).__name__}: {exc}"[:300]}
+        raise _NotCached({"error": explain_error(exc)})

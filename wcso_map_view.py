@@ -1,4 +1,4 @@
-"""Map with drawing tools, pilot counties and (after a run) example objects."""
+"""Map with drawing tools, pilot counties, the study area and (after a run) the mire objects."""
 from __future__ import annotations
 
 import json
@@ -10,9 +10,7 @@ from pyproj import Geod
 from shapely.geometry import shape
 from streamlit_folium import st_folium
 
-from wcso_config import PILOTS, PRIORITY_COLORS
-from wcso_config import PRIORITY_COLORS, nmd_color
-from wcso_mock_data import example_objects_geojson
+from wcso_config import PILOTS, PRIORITY_COLORS, nmd_color
 
 DATA = Path(__file__).resolve().parent
 _GEOD = Geod(ellps="WGS84")
@@ -42,7 +40,7 @@ def drawn_centroid(feature: dict) -> tuple[float, float]:
 OBJECT_COLOR = "#38d9c0"   # real NMD objects before the change analysis (no priority yet)
 
 
-def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi: dict | None = None,
+def build_map(center, zoom, selected_pilot: str | None, aoi: dict | None = None,
               aoi_clipped: dict | None = None) -> folium.Map:
     """The fixed part of the map: imagery, pilot counties, study area and drawing tools."""
     m = folium.Map(location=center, zoom_start=zoom, tiles=None, control_scale=True)
@@ -123,7 +121,7 @@ def display_geojson(fc: dict) -> dict:
     return {"type": "FeatureCollection", "features": out}
 
 
-def objects_layer(objects: dict | None, show_results: bool, colour_by: str) -> folium.FeatureGroup:
+def objects_layer(objects: dict | None, colour_by: str) -> folium.FeatureGroup:
     """The only part of the map that changes after a run. Passed to st_folium as feature_group_to_add, so a
     change of colouring or results updates these polygons in place: the base map is not rebuilt, and the
     user's zoom and position are kept."""
@@ -154,27 +152,15 @@ def objects_layer(objects: dict | None, show_results: bool, colour_by: str) -> f
             highlight_function=lambda f: {"stroke": True, "color": "#ffffff", "weight": 2, "fillOpacity": 0.85},
             tooltip=folium.GeoJsonTooltip(fields=fields, aliases=aliases),
         ).add_to(m)
-    elif show_results:
-        def obj_style(feat):
-            c = PRIORITY_COLORS.get(feat["properties"]["priority"], "#555")
-            return {"color": c, "weight": 2.5, "fillColor": c, "fillOpacity": 0.3}
-
-        folium.GeoJson(
-            example_objects_geojson(), name="Mire objects by priority (example)",
-            style_function=obj_style,
-            tooltip=folium.GeoJsonTooltip(
-                fields=["object", "priority", "flags", "dominant_type", "area_ha"],
-                aliases=["Object", "Priority", "Flags", "Dominant type", "Area (ha)"]),
-        ).add_to(m)
 
     return m
 
 
-def render_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi: dict | None = None,
+def render_map(center, zoom, selected_pilot: str | None, aoi: dict | None = None,
                aoi_clipped: dict | None = None, objects: dict | None = None, colour_by: str = "Vegetation type",
                key: str = "wcso_map"):
-    m = build_map(center, zoom, show_results, selected_pilot, aoi, aoi_clipped)
-    layer = objects_layer(objects, show_results, colour_by)
+    m = build_map(center, zoom, selected_pilot, aoi, aoi_clipped)
+    layer = objects_layer(objects, colour_by)
     return st_folium(m, height=520, use_container_width=True, key=key, returned_objects=["all_drawings"],
                      feature_group_to_add=layer, layer_control=folium.LayerControl(collapsed=True))
 

@@ -44,8 +44,6 @@ CSS = f"""
 .empty {{ background:#fff; border:1px dashed #9fb3a7; border-radius:10px; padding:16px 18px;
           font-size:0.9rem; color:{COLORS['muted']}; margin-bottom:12px; }}
 .empty b {{ color:{COLORS['ink']}; }}
-.example-badge {{ background:#fff4e0; color:#7a4b00; font-size:0.75rem; font-weight:600; padding:3px 10px;
-                  border-radius:999px; }}
 </style>
 """
 
@@ -74,7 +72,7 @@ def header(ee_status: str = "off"):
         <div><div class="wcso-title">Wetland Change Screening Observatory</div>
         <div class="wcso-sub">Satellite screening of open mires for follow-up by IR aerial-photo interpretation
         and fieldwork · pilot counties in Sweden</div></div>
-        <div><span class="pill {pill[0]}">{pill[1]}</span><span class="pill pill-wait">Change analysis: in development</span></div>
+        <div><span class="pill {pill[0]}">{pill[1]}</span></div>
         </div>""",
         unsafe_allow_html=True,
     )

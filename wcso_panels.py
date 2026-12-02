@@ -170,9 +170,14 @@ def study_area_panel(drawings: list | None, ee_ok: bool = False) -> dict:
                     st.warning("No Natura 2000 layer could be read. Expected Earth Engine assets: "
                                + ", ".join(f"`{a_.split('/')[-1]}`" for a_ in layers) + ".")
                 else:
-                    with st.spinner(f"Listing Natura 2000 sites in {pilot} and measuring their open wetland "
-                                    "(first time per county: up to a minute)…"):
-                        all_sites = natura_sites(pilot, county_geojson_wgs(pilot))
+                    try:
+                        with st.spinner(f"Listing Natura 2000 sites in {pilot} and measuring their open wetland "
+                                        "(first time per county: up to a minute)…"):
+                            all_sites = natura_sites(pilot, county_geojson_wgs(pilot))
+                    except Exception as exc:
+                        from wcso_ee import explain_error
+                        st.error(f"The Natura 2000 sites could not be listed. {explain_error(exc)}")
+                        all_sites = []
                     min_share = st.slider("Only sites with at least this much NMD open wetland", 0, 80, 10, 5,
                                           format="%d%%", key=f"{P}n2k_wet") / 100
                     usable = [t for t in all_sites if MIN_AOI_KM2 <= t[6] <= MAX_AOI_KM2]
@@ -189,8 +194,15 @@ def study_area_panel(drawings: list | None, ee_ok: bool = False) -> dict:
                         pick = st.selectbox(f"Wetland site in {pilot} ({len(shown)} of {len(all_sites)} sites)",
                                             labels, key=f"{P}n2k")
                         _, kind_, code, asset_, wet_ha, share, _km2 = shown[labels.index(pick)]
-                        with st.spinner("Reading the site boundary…"):
-                            geom = natura_geometry(asset_, code)
+                        try:
+                            with st.spinner("Reading the site boundary…"):
+                                geom = natura_geometry(asset_, code)
+                        except Exception as exc:
+                            from wcso_ee import explain_error
+                            st.error(f"The boundary of {pick.split(' · ')[0]} could not be read. "
+                                     f"{explain_error(exc)}")
+                            geom = None
+                    if shown and geom:
                         from shapely.geometry import shape
                         res = check_geometry(shape(geom))
                         show_area(out, res, f"{pick.split(' · ')[0]}: {res['drawn_km2']:,.1f} km²", ee_ok,
@@ -393,20 +405,20 @@ def thresholds_panel() -> dict:
 
 
 # ------------------------------------------------------------------ step 5
-def run_panel(ready: bool) -> tuple[bool, bool]:
+def run_panel(ready: bool, ee_ok: bool = True) -> tuple[bool, bool]:
     with st.container(border=True):
-        step(5, "Run", "ready" if ready else "wait")
+        step(5, "Run", "ready" if ready and ee_ok else "wait")
         c1, c2 = st.columns([2, 1])
-        run = c1.button("▶ Run screening", type="primary", width="stretch", disabled=not ready, key=f"{P}run")
+        run = c1.button("▶ Run screening", type="primary", width="stretch", disabled=not (ready and ee_ok),
+                        key=f"{P}run")
         reset = c2.button("Reset", width="stretch", key=f"{P}reset")
         real = st.session_state.get(f"{P}real")
         if real and "series" in (real.get("change") or {}):
             st.caption("✓ Live: NMD2023 objects and Sentinel-2 change 2019–2026. Thresholds in step 4 apply at once.")
         elif real and "geojson" in real:
             st.caption("✓ Live mire objects from NMD2023.")
-        elif st.session_state.get(f"{P}has_results"):
-            st.caption("✓ Showing example results. With Earth Engine connected and “Derive from NMD wetland”, "
-                       "Run finds real mire objects.")
+        elif not ee_ok:
+            st.caption("Screening needs Earth Engine, which is not connected (see below).")
         elif not ready:
             st.caption("Complete the steps marked Needed.")
     return run, reset

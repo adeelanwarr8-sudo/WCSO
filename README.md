@@ -1,22 +1,22 @@
 # Wetland Change Screening Observatory (WCSO)
 
-Streamlit app that screens open mires in Swedish pilot counties for change between two periods, and ranks them for
-follow-up by IR aerial-photo interpretation and fieldwork. Pilots: **Jönköping** and **Dalarna**, with
-**Norrbotten** as a north-zone preview, each limited to where Brockmann Geomatics mapped open-wetland vegetation
-types (NMD2023 v2.1).
+Streamlit app that screens open mires in Swedish pilot counties for change over **2019–2026** on Google Earth
+Engine, and ranks them for follow-up by IR aerial-photo interpretation and fieldwork. Pilots: **Jönköping** and
+**Dalarna**, with **Norrbotten** as a north-zone preview (thresholds not yet calibrated there), each limited to where
+Brockmann Geomatics mapped open-wetland vegetation types (NMD2023 v2.1).
 
-## Build status
+Live app: https://wscodemo.streamlit.app/
 
-| Step | Content | Status |
+## Status
+
+Every result is computed live on Earth Engine: there is no example or offline data. Without an Earth Engine
+connection the app explains why and the Run button stays off.
+
+| Phase | Content | Status |
 |---|---|---|
-| 1 | User interface: panels, map with drawing tools, results tabs with example data | **Done (this version)** |
-| 2 | Earth Engine sign-in; pilot domains and coverage check for drawn areas | Next |
-| 3 | Satellite indicators per object (Sentinel-2, Dynamic World, Sentinel-1, Hansen) | Planned |
-| 4 | Flags, scoring and ranked table from real results | Planned |
-| 5 | Change by vegetation type from NMD2023 | Planned |
-| 6 | Object time series, downloads from real results, deployment | Planned |
-
-All numbers in this version are **example data** and are labelled as such in the app.
+| 1 | Live analysis: NMD2023 mire objects; Sentinel-2, Dynamic World, Sentinel-1, Hansen; flags and priority | Done |
+| 2 | Every input works: drawn area, Natura 2000 site, box, uploaded extent, demo sites; uploaded or asset objects | Done |
+| 3 | Clean-up, calibration, PDF follow-up report, error handling | In progress |
 
 ## Analysis design (fixed for version 1)
 
@@ -24,7 +24,7 @@ All numbers in this version are **example data** and are labelled as such in the
 - **Change:** trend across all 8 summers (Sen's slope) **and** start (2019–2020) vs end (2025–2026); a flag needs both.
 - **Season:** same months every year; July–August recommended in all zones.
 - **Forest loss:** Hansen Global Forest Change, loss up to 2025.
-- **Study area:** 1–500 km² per run (to be confirmed by a timing test in step 2); up to 250 objects.
+- **Study area:** 1–500 km² per run; up to 250 objects by default (adjustable to 1,000).
 - **Pilot domains:** Jönköping, Dalarna, Norrbotten (preview); chosen with the pilot buttons, not run as a whole.
 
 ## Run locally
@@ -112,8 +112,7 @@ wcso_io.py                reading uploaded GeoJSON, GeoPackage and zipped shapef
 wcso_ee.py                Earth Engine sign-in from secrets, asset check, NMD wetland count, mire objects,
                           yearly Sentinel-2, Dynamic World, Sentinel-1 and edge forest-loss values per object
 wcso_change.py            Sen's slope, start-vs-end change, the five flags and priority per object
-wcso_results.py           KPI cards, run line and the five result tabs
-wcso_mock_data.py         example results (replaced step by step)
+wcso_results.py           KPI cards, run line, result tabs and the vegetation-type summary
 wcso_styles.py            styling and small HTML blocks
 pilot_counties.geojson    Jönköping, Dalarna, Norrbotten outlines (SCB Digitala gränser, CC0, WGS84)
 test_ui.py                smoke tests: pytest -q
