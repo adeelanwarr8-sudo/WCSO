@@ -377,8 +377,9 @@ def test_demo_site_is_a_real_area_and_sets_nmd_objects(monkeypatch):
                and "Inside Jönköping" in m.value for m in at.markdown)
     [b for b in at.button if b.label.startswith("▶")][0].click().run()
     assert any("Live · mire objects" in m.value for m in at.markdown)
-    for site, county in [("Koppången (Dalarna)", "Dalarna"), ("Tervavuoma (Norrbotten)", "Norrbotten")]:
-        at.selectbox(key="wcso_demo").set_value(site).run()
+    for site, county, pill in [("Koppången (Dalarna)", "Dalarna", "Dalarna"),
+                               ("Tervavuoma (Norrbotten)", "Norrbotten", "Norrbotten (preview)")]:
+        at.pills(key="wcso_pilot").set_value(pill).run()     # the county buttons choose the demo
         assert not at.exception, at.exception
         assert any(f"{site}:" in m.value and f"Inside {county}" in m.value for m in at.markdown), site
     assert list(dict.fromkeys(n for _, n in asked)) == ["Store mosse nationalpark", "Koppången", "Tervavuoma"]

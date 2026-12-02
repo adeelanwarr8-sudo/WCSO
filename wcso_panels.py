@@ -245,9 +245,11 @@ def study_area_panel(drawings: list | None, ee_ok: bool = False) -> dict:
                 st.caption(f"All polygons in the file are merged into one study area (size "
                            f"{MIN_AOI_KM2}–{MAX_AOI_KM2} km², clipped to the pilot county).")
         else:
-            demos = list(DEMO_SITES)
-            site = st.selectbox("Demo site", demos, key=f"{P}demo", on_change=_demo_defaults)
+            # One demo per pilot county: the Pilot domain buttons above choose it
+            site = next((k for k, v in DEMO_SITES.items() if v["pilot"] == pilot), next(iter(DEMO_SITES)))
+            st.session_state[f"{P}demo"] = site          # read by app.py for the map view
             d = DEMO_SITES[site]
+            st.caption(f"Demo site for {pilot}. Choose another county above for its demo.")
             geom = None
             if ee_ok and d.get("natura"):
                 try:
