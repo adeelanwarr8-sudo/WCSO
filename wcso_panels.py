@@ -248,8 +248,24 @@ def study_area_panel(drawings: list | None, ee_ok: bool = False) -> dict:
             demos = list(DEMO_SITES)
             site = st.selectbox("Demo site", demos, key=f"{P}demo", on_change=_demo_defaults)
             d = DEMO_SITES[site]
-            res = check_bbox(*d["bbox"])
-            show_area(out, res, f"{site}: {res['drawn_km2']:,.1f} km²", ee_ok, [d["note"]])
+            geom = None
+            if ee_ok and d.get("natura"):
+                try:
+                    from wcso_ee import natura_site_by_name
+                    with st.spinner("Reading the Natura 2000 boundary…"):
+                        geom = natura_site_by_name(*d["natura"])
+                except Exception:
+                    geom = None
+            if geom:
+                from shapely.geometry import shape
+                res = check_geometry(shape(geom))
+                show_area(out, res, f"{site}: {res['drawn_km2']:,.1f} km²", ee_ok,
+                          [d["note"], f"Boundary: Natura 2000 {d['natura'][0]} “{d['natura'][1]}” (Naturvårdsverket)"])
+                out["site_geojson"] = {"type": "Feature", "properties": {}, "geometry": geom}
+            else:
+                res = check_bbox(*d["bbox"])
+                show_area(out, res, f"{site}: {res['drawn_km2']:,.1f} km²", ee_ok,
+                          [d["note"], "Box around the site (Natura 2000 boundary not available)"])
             out.update(lat=d["center"][0], label=site)
             if ee_ok and st.session_state.get(f"{P}obj_src") == "Derive from NMD wetland" and out["ready"]:
                 st.caption("Objects are set to NMD wetland: press **▶ Run screening** for a live result.")

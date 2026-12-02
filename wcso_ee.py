@@ -477,6 +477,21 @@ def natura_geometry(asset: str, code: str) -> dict:
     return sel.geometry(10).simplify(20).transform("EPSG:4326", 1).getInfo()
 
 
+@st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=20)
+def natura_site_by_name(kind: str, name: str) -> dict | None:
+    """GeoJSON geometry (WGS84) of the Natura 2000 site with this exact name in the SCI or SPA assets, or None."""
+    import ee
+    layers = natura_layers()
+    for aid in NATURA_ASSETS.get(kind, []):
+        lay = layers.get(aid, {})
+        if not lay.get("ok"):
+            continue
+        sel = ee.FeatureCollection(aid).filter(ee.Filter.eq(lay["name"], name))
+        if sel.size().getInfo():
+            return sel.geometry(10).simplify(20).transform("EPSG:4326", 1).getInfo()
+    return None
+
+
 # ------------------------------------------------------------------ objects supplied by the user
 def _wetland_mix(county: str, fc_in: dict) -> dict:
     """{object: (dominant NMD open-wetland code or 0, share of the object that is NMD open wetland)}."""

@@ -359,16 +359,39 @@ def test_all_five_flags_and_priorities():
 def test_demo_site_is_a_real_area_and_sets_nmd_objects(monkeypatch):
     _connected(monkeypatch)
     import wcso_ee
+    from wcso_config import DEMO_SITES
     monkeypatch.setattr(wcso_ee, "screen_objects", _fake_change)
+    asked = []
+
+    def fake_site(kind, name):                   # the Natura boundary = the demo's fallback box, as a polygon
+        asked.append((kind, name))
+        w, s, e, n = next(d["bbox"] for d in DEMO_SITES.values() if d["natura"][1] == name)
+        return {"type": "Polygon", "coordinates": [[[w, s], [e, s], [e, n], [w, n], [w, s]]]}
+    monkeypatch.setattr(wcso_ee, "natura_site_by_name", fake_site)
     at = _new()
     at.segmented_control(key="wcso_area_kind").set_value("Demo site").run()
     assert not at.exception, at.exception
+    assert list(DEMO_SITES) == ["Store Mosse (Jönköping)", "Koppången (Dalarna)", "Tervavuoma (Norrbotten)"]
     assert at.segmented_control(key="wcso_obj_src").value == "Derive from NMD wetland"
-    assert any("Store Mosse (Jönköping): 161.2 km²" in m.value for m in at.markdown)
+    assert any("Store Mosse (Jönköping):" in m.value and "Natura 2000 SCI “Store mosse nationalpark”" in m.value
+               and "Inside Jönköping" in m.value for m in at.markdown)
     [b for b in at.button if b.label.startswith("▶")][0].click().run()
     assert any("Live · mire objects" in m.value for m in at.markdown)
-    at.selectbox(key="wcso_demo").set_value("Komosse (Jönköping)").run()
-    assert any("Clipped to Jönköping" in m.value for m in at.markdown)       # Komosse straddles the border
+    for site, county in [("Koppången (Dalarna)", "Dalarna"), ("Tervavuoma (Norrbotten)", "Norrbotten")]:
+        at.selectbox(key="wcso_demo").set_value(site).run()
+        assert not at.exception, at.exception
+        assert any(f"{site}:" in m.value and f"Inside {county}" in m.value for m in at.markdown), site
+    assert list(dict.fromkeys(n for _, n in asked)) == ["Store mosse nationalpark", "Koppången", "Tervavuoma"]
+
+
+def test_demo_site_falls_back_to_box_without_natura_boundary(monkeypatch):
+    _connected(monkeypatch)
+    import wcso_ee
+    monkeypatch.setattr(wcso_ee, "natura_site_by_name", lambda kind, name: None)
+    at = _new()
+    at.segmented_control(key="wcso_area_kind").set_value("Demo site").run()
+    assert not at.exception, at.exception
+    assert any("Box around the site" in m.value and "Inside Jönköping" in m.value for m in at.markdown)
 
 
 def test_natura_site_from_asset(monkeypatch):

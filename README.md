@@ -93,7 +93,7 @@ Engine as `wcso_natura2000_sci` and `wcso_natura2000_spa`, made by `WCSO_natura_
 detected; a site stored as several features is joined; only sites with at least 10% NMD open wetland are listed
 by default, adjustable), a bounding box, an
 **uploaded extent** (GeoJSON, GeoPackage or zipped shapefile; SWEREF 99 TM or WGS84; all polygons merged), or a
-**demo site** (Store Mosse, Komosse) that also sets NMD objects so one press of Run gives a live result. Every
+**demo site** (one Natura 2000 mire per pilot county: Store Mosse, Koppången, Tervavuoma) that also sets NMD objects so one press of Run gives a live result. Every
 area is clipped to the pilot county and must be 1–500 km².
 
 Objects (step 2): derived from NMD2023, **uploaded polygons**, or an **Earth Engine table asset** such as VMI. Your

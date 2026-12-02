@@ -33,19 +33,25 @@ PILOTS = {
                    "domain_km2": 52986, "open_wetland_ha": 725148, "center": (66.6, 21.3), "zoom": 6},
 }
 
-# One-click demo study areas (bounding boxes, WGS84): west, south, east, north
+# One-click demo study areas; bbox = west, south, east, north (WGS84)
 DEMO_SITES = {
-    "Store Mosse (Jönköping)": {"pilot": "Jönköping", "center": (57.29, 13.95), "zoom": 12,
-                                "bbox": (13.85, 57.23, 14.05, 57.35),
-                                "note": "One of the largest raised-bog complexes in southern Sweden; national park."},
-    "Komosse (Jönköping)": {"pilot": "Jönköping", "center": (57.66, 13.72), "zoom": 12,
-                            "bbox": (13.66, 57.60, 13.84, 57.72),
-                            "note": "Large raised bog on the county border with Västra Götaland, so the box is "
-                                    "clipped to its Jönköping part."},
-    "Pajala aapa mires (Norrbotten)": {"pilot": "Norrbotten", "center": (67.20, 23.15), "zoom": 11,
-                                       "bbox": (23.0, 67.15, 23.3, 67.25),
-                                       "note": "Northern aapa-mire landscape west of Pajala (Norrbotten is a preview "
-                                               "county: thresholds not yet calibrated for the north)."},
+    # One mire-dominated Natura 2000 site per pilot county. With Earth Engine connected the demo uses the site's
+    # official boundary from the Natura assets below ("natura": directive, site name); "bbox" (the site's extent)
+    # is the fallback when the boundary can't be read.
+    "Store Mosse (Jönköping)": {"pilot": "Jönköping", "center": (57.28, 13.95), "zoom": 12,
+                                "natura": ("SCI", "Store mosse nationalpark"),
+                                "bbox": (13.839, 57.216, 14.052, 57.343),
+                                "note": "One of the largest raised-bog complexes in southern Sweden; national park "
+                                        "and Ramsar site."},
+    "Koppången (Dalarna)": {"pilot": "Dalarna", "center": (61.354, 14.795), "zoom": 11,
+                            "natura": ("SCI", "Koppången"),
+                            "bbox": (14.744, 61.289, 14.846, 61.418),
+                            "note": "Mire and old-forest landscape north of Orsa."},
+    "Tervavuoma (Norrbotten)": {"pilot": "Norrbotten", "center": (67.441, 22.902), "zoom": 11,
+                                "natura": ("SCI", "Tervavuoma"),
+                                "bbox": (22.764, 67.395, 23.040, 67.487),
+                                "note": "Aapa-mire complex north-west of Pajala (Norrbotten is a preview county: thresholds "
+                                        "not yet calibrated for the north)."},
 }
 
 # Natura 2000 wetland sites (Naturvårdsverket INSPIRE export) for the pilot counties: one asset per directive, made
