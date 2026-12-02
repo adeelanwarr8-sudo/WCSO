@@ -42,6 +42,10 @@ DEMO_SITES = {
                             "bbox": (13.66, 57.60, 13.84, 57.72),
                             "note": "Large raised bog on the county border with Västra Götaland, so the box is "
                                     "clipped to its Jönköping part."},
+    "Pajala aapa mires (Norrbotten)": {"pilot": "Norrbotten", "center": (67.20, 23.15), "zoom": 11,
+                                       "bbox": (23.0, 67.15, 23.3, 67.25),
+                                       "note": "Northern aapa-mire landscape west of Pajala (Norrbotten is a preview "
+                                               "county: thresholds not yet calibrated for the north)."},
 }
 
 # Natura 2000 wetland sites (Naturvårdsverket INSPIRE export) for the pilot counties: one asset per directive, made

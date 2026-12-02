@@ -45,7 +45,9 @@ OBJECT_COLOR = "#38d9c0"   # real NMD objects before the change analysis (no pri
 def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi: dict | None = None,
               aoi_clipped: dict | None = None) -> folium.Map:
     """The fixed part of the map: imagery, pilot counties, study area and drawing tools."""
-    m = folium.Map(location=center, zoom_start=zoom, tiles=None, control_scale=True)
+    # prefer_canvas: polygons are drawn on one canvas instead of as SVG elements, which keeps the browser
+    # responsive with hundreds of detailed mire outlines
+    m = folium.Map(location=center, zoom_start=zoom, tiles=None, control_scale=True, prefer_canvas=True)
     # Base layers: only one is shown at a time (imagery first, it suits mires best)
     folium.TileLayer(
         tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
@@ -98,12 +100,38 @@ def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi:
     return m
 
 
+DISPLAY_TOLERANCE_DEG = 0.0001     # about 10 m north–south (6 m east–west in Sweden): display only
+
+
+def _round_coords(obj, nd: int = 5):
+    if isinstance(obj, (list, tuple)):
+        return [_round_coords(v, nd) for v in obj]
+    return round(obj, nd) if isinstance(obj, float) else obj
+
+
+def display_geojson(fc: dict) -> dict:
+    """A lighter copy of the objects for the map: outlines simplified to ~10 m and coordinates rounded to ~1 m.
+    Areas, statistics and downloads keep the full geometry; only what the browser draws is lightened."""
+    from shapely.geometry import mapping, shape
+    out = []
+    for f in fc.get("features", []):
+        try:
+            g = shape(f["geometry"]).simplify(DISPLAY_TOLERANCE_DEG, preserve_topology=True)
+            geom = mapping(g) if not g.is_empty else f["geometry"]
+        except Exception:
+            geom = f["geometry"]
+        geom = {"type": geom["type"], "coordinates": _round_coords(geom["coordinates"])}
+        out.append({"type": "Feature", "properties": f["properties"], "geometry": geom})
+    return {"type": "FeatureCollection", "features": out}
+
+
 def objects_layer(objects: dict | None, show_results: bool, colour_by: str) -> folium.FeatureGroup:
     """The only part of the map that changes after a run. Passed to st_folium as feature_group_to_add, so a
     change of colouring or results updates these polygons in place: the base map is not rebuilt, and the
     user's zoom and position are kept."""
     m = folium.FeatureGroup(name="Mire objects")
     if objects and objects.get("features"):
+        objects = display_geojson(objects)
         by_priority = colour_by == "Priority"
 
         def type_style(f):
