@@ -450,7 +450,7 @@ def type_kpis(df: pd.DataFrame):
     with cols[0]:
         kpi("Mire objects", f"{len(df)}")
     with cols[1]:
-        kpi("Open wetland in objects", f"{df['Area (ha)'].sum():,.0f} ha" if len(df) else "0 ha")
+        kpi("Area of objects", f"{df['Area (ha)'].sum():,.0f} ha" if len(df) else "0 ha")
     for i, (_, r) in enumerate(g.head(3).iterrows()):
         with cols[2 + i]:
             kpi(f"{r['NMD type']} · {r['Share']:.0f}%", f"{r['Area (ha)']:,.0f} ha", nmd_color(r["NMD code"]))

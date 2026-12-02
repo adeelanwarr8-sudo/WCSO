@@ -45,9 +45,7 @@ OBJECT_COLOR = "#38d9c0"   # real NMD objects before the change analysis (no pri
 def build_map(center, zoom, show_results: bool, selected_pilot: str | None, aoi: dict | None = None,
               aoi_clipped: dict | None = None) -> folium.Map:
     """The fixed part of the map: imagery, pilot counties, study area and drawing tools."""
-    # prefer_canvas: polygons are drawn on one canvas instead of as SVG elements, which keeps the browser
-    # responsive with hundreds of detailed mire outlines
-    m = folium.Map(location=center, zoom_start=zoom, tiles=None, control_scale=True, prefer_canvas=True)
+    m = folium.Map(location=center, zoom_start=zoom, tiles=None, control_scale=True)
     # Base layers: only one is shown at a time (imagery first, it suits mires best)
     folium.TileLayer(
         tiles="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",

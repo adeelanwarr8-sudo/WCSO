@@ -175,7 +175,10 @@ def study_area_panel(drawings: list | None, ee_ok: bool = False) -> dict:
                         all_sites = natura_sites(pilot, county_geojson_wgs(pilot))
                     min_share = st.slider("Only sites with at least this much NMD open wetland", 0, 80, 10, 5,
                                           format="%d%%", key=f"{P}n2k_wet") / 100
-                    sites = [t for t in all_sites if t[5] >= min_share]
+                    usable = [t for t in all_sites if MIN_AOI_KM2 <= t[6] <= MAX_AOI_KM2]
+                    small = sum(1 for t in all_sites if t[6] < MIN_AOI_KM2)
+                    large = sum(1 for t in all_sites if t[6] > MAX_AOI_KM2)
+                    sites = [t for t in usable if t[5] >= min_share]
                     q = st.text_input("Filter site names", key=f"{P}n2k_q", placeholder="e.g. mosse")
                     shown = [t for t in sites if q.lower() in t[0].lower()] if q else sites
                     if not shown:
@@ -185,7 +188,7 @@ def study_area_panel(drawings: list | None, ee_ok: bool = False) -> dict:
                         labels = [t[0] for t in shown]
                         pick = st.selectbox(f"Wetland site in {pilot} ({len(shown)} of {len(all_sites)} sites)",
                                             labels, key=f"{P}n2k")
-                        _, kind_, code, asset_, wet_ha, share = shown[labels.index(pick)]
+                        _, kind_, code, asset_, wet_ha, share, _km2 = shown[labels.index(pick)]
                         with st.spinner("Reading the site boundary…"):
                             geom = natura_geometry(asset_, code)
                         from shapely.geometry import shape
@@ -195,6 +198,11 @@ def study_area_panel(drawings: list | None, ee_ok: bool = False) -> dict:
                                    + f" · {wet_ha:,.0f} ha open wetland ({share:.0%} of the site)"])
                         out["label"] = f"Natura 2000: {pick.split(' · ')[0]}"
                         out["site_geojson"] = {"type": "Feature", "properties": {}, "geometry": geom}
+                    if small or large:
+                        st.caption(f"Not listed: {small} site{'s' if small != 1 else ''} with less than "
+                                   f"{MIN_AOI_KM2} km² inside {pilot} (mostly in a neighbouring county, or very "
+                                   f"small)" + (f", {large} larger than {MAX_AOI_KM2} km² (draw a part of it "
+                                                f"instead)" if large else "") + ".")
                     missing = [k for k, v in layers.items() if not v.get("ok")]
                     if missing:
                         st.caption("Not loaded: " + "; ".join(f"{k.split('/')[-1]} ({layers[k]['reason']})"

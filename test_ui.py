@@ -378,9 +378,11 @@ def test_natura_site_from_asset(monkeypatch):
         "p/SCI_JONKOPING": {"ok": True, "kind": "SCI", "name": "text", "code": "localId"},
         "p/SPA_NORRBOTTENS": {"ok": False, "kind": "SPA", "reason": "not uploaded"}})
     monkeypatch.setattr(wcso_ee, "natura_sites", lambda county, g: [
-        ("Komosse · SE0310070 · SCI · 58% wetland", "SCI", "SE0310070", "p/SCI_JONKOPING", 2900.0, 0.58),
-        ("Stora Skogen · SCI · 2% wetland", "SCI", "X1", "p/SCI_JONKOPING", 4.0, 0.02),
-        ("Store Mosse · SE0310134 · SCI · 62% wetland", "SCI", "SE0310134", "p/SCI_JONKOPING", 4800.0, 0.62)])
+        ("Komosse · SE0310070 · SCI · 58% wetland", "SCI", "SE0310070", "p/SCI_JONKOPING", 2900.0, 0.58, 40.0),
+        ("Stora Skogen · SCI · 2% wetland", "SCI", "X1", "p/SCI_JONKOPING", 4.0, 0.02, 3.0),
+        ("Store Mosse · SE0310134 · SCI · 62% wetland", "SCI", "SE0310134", "p/SCI_JONKOPING", 4800.0, 0.62, 77.0),
+        ("Bredmossen · SCI · 28% wetland", "SCI", "X2", "p/SCI_JONKOPING", 13.0, 0.28, 0.03),
+        ("Torne · SCI · 20% wetland", "SCI", "X3", "p/SCI_JONKOPING", 9000.0, 0.20, 1700.0)])
     box = {"type": "Polygon", "coordinates": [[[13.90, 57.25], [14.00, 57.25], [14.00, 57.33], [13.90, 57.33],
                                                [13.90, 57.25]]]}
     monkeypatch.setattr(wcso_ee, "natura_geometry", lambda asset, code: box)
@@ -393,6 +395,8 @@ def test_natura_site_from_asset(monkeypatch):
     at.text_input(key="wcso_n2k_q").set_value("store").run()
     assert at.selectbox(key="wcso_n2k").value.startswith("Store Mosse")
     assert any("4,800 ha open wetland (62% of the site)" in m.value for m in at.markdown)
+    assert any("Not listed: 1 site with less than 1 km²" in c.value and "1 larger than 500 km²" in c.value
+               for c in at.caption)
     assert any("Natura 2000 SCI · SE0310134" in m.value and "Inside Jönköping" in m.value for m in at.markdown)
     assert any("Not loaded: SPA_NORRBOTTENS" in c.value for c in at.caption)
 

@@ -408,48 +408,60 @@ def natura_layers() -> dict:
 
 @st.cache_data(ttl=24 * 3600, show_spinner=False, max_entries=20)
 def natura_sites(county: str, county_geojson: str) -> list:
-    """Natura 2000 sites that touch the pilot county, with their NMD2023 open-wetland content.
+    """Natura 2000 sites that touch the pilot county, with their area inside the county and their open wetland.
 
-    Returns [(label, kind, code, asset, wetland_ha, wetland_share)], sorted by name. Wetland is measured at 50 m
-    (a screening filter, not an inventory); share = open-wetland area / site area.
+    Returns [(label, kind, code, asset, wetland_ha, wetland_share, km2_inside)], sorted by name. A site stored as
+    several features (tiles) is summed. Wetland comes from the asset's WET_HA/WET_PCT fields when present, otherwise
+    it is measured from NMD2023 at 50 m.
     """
     import ee
     geom = ee.Geometry(json.loads(county_geojson), "EPSG:4326", False)
     code_img = ee.Image(NMD_WETLAND_ASSETS[county]).select(0)
     wet = code_img.gte(200).And(code_img.lte(228)).unmask(0)
     img = wet.multiply(ee.Image.pixelArea()).rename("wet").addBands(ee.Image.pixelArea().rename("area"))
-    found = {}                      # (kind, code) -> {name, asset, wet, area}
+
+    def add_inside(f):
+        g = f.geometry(100)
+        return f.set("a_all", g.area(100), "a_in", g.intersection(geom, 100).area(100))
+
+    found = {}
     for aid, lay in natura_layers().items():
         if not lay.get("ok"):
             continue
-        fc = ee.FeatureCollection(aid).filterBounds(geom)
-        if lay.get("pre"):                  # wetland measured beforehand (WET_HA in ha, WET_PCT 0–100)
-            rows = fc.reduceColumns(ee.Reducer.toList(4), [lay["code"], lay["name"], "WET_HA", "WET_PCT"]) \
-                .get("list").getInfo() or []
-            for code, name, ha, pct in rows:
-                k = (lay["kind"], str(code))
-                if k not in found and pct:  # tiles of one site carry the same values: take them once
-                    found[k] = {"name": str(name), "asset": aid, "wet": float(ha) * 1e4,
-                                "area": float(ha) * 1e4 / (float(pct) / 100)}
+        fc = ee.FeatureCollection(aid).filterBounds(geom).map(add_inside)
+        if lay.get("pre"):
+            cols = [lay["code"], lay["name"], "WET_HA", "WET_PCT", "a_all", "a_in"]
+            rows = fc.reduceColumns(ee.Reducer.toList(len(cols)), cols).get("list").getInfo() or []
+            for code, name, ha, pct, a_all, a_in in rows:
+                d = found.setdefault((lay["kind"], str(code)), {"name": str(name), "asset": aid, "wet": float(ha or 0)
+                                                                * 1e4, "share": float(pct or 0) / 100, "all": 0.0,
+                                                                "in": 0.0})
+                d["all"] += float(a_all or 0)
+                d["in"] += float(a_in or 0)
             continue
         stats = img.reduceRegions(collection=fc, reducer=ee.Reducer.sum(), scale=50, crs=NMD_CRS, tileScale=4)
-        rows = stats.reduceColumns(ee.Reducer.toList(4), [lay["code"], lay["name"], "wet", "area"]) \
-            .get("list").getInfo() or []
-        for code, name, w, ar in rows:      # a site stored as several features (tiles) is summed
-            k = (lay["kind"], str(code))
-            d = found.setdefault(k, {"name": str(name), "asset": aid, "wet": 0.0, "area": 0.0})
+        cols = [lay["code"], lay["name"], "wet", "area", "a_all", "a_in"]
+        rows = stats.reduceColumns(ee.Reducer.toList(len(cols)), cols).get("list").getInfo() or []
+        for code, name, w, ar, a_all, a_in in rows:
+            d = found.setdefault((lay["kind"], str(code)), {"name": str(name), "asset": aid, "wet": 0.0, "area": 0.0,
+                                                            "all": 0.0, "in": 0.0})
             d["wet"] += float(w or 0)
             d["area"] += float(ar or 0)
+            d["all"] += float(a_all or 0)
+            d["in"] += float(a_in or 0)
     sites = []
     for (kind, code), d in found.items():
-        share = d["wet"] / d["area"] if d["area"] else 0.0
+        share = d.get("share", d["wet"] / d["area"] if d.get("area") else 0.0)
+        km2_in = d["in"] / 1e6
         same = sum(1 for (k, _), e in found.items() if k == kind and e["name"] == d["name"])
         label = f"{d['name']} · {kind}"
         if code.upper().startswith("SE"):
             label = f"{d['name']} · {code} · {kind}"
         elif same > 1:
             label = f"{d['name']} · {kind} · {code[:8]}"
-        sites.append((f"{label} · {share:.0%} wetland", kind, code, d["asset"], d["wet"] / 1e4, share))
+        label += f" · {share:.0%} wetland · {km2_in:,.0f} km²" if km2_in >= 10 else \
+            f" · {share:.0%} wetland · {km2_in:,.1f} km²"
+        sites.append((label, kind, code, d["asset"], d["wet"] / 1e4, share, km2_in))
     return sorted(sites, key=lambda t: t[0].lower())
 
 
