@@ -1,31 +1,78 @@
 # Wetland Change Screening Observatory (WCSO)
 
-Streamlit app that screens open mires in Swedish pilot counties for change over **2019–2026** on Google Earth
-Engine, and ranks them for follow-up by IR aerial-photo interpretation and fieldwork. Pilots: **Jönköping** and
-**Dalarna**, with **Norrbotten** as a north-zone preview (thresholds not yet calibrated there), each limited to where
-Brockmann Geomatics mapped open-wetland vegetation types (NMD2023 v2.1).
+WCSO screens open mires in three Swedish pilot counties for change over eight summers, **2019–2026**, and ranks each
+mire object **High, Medium, Low or None** for follow-up by IR aerial-photo interpretation and fieldwork. All analysis
+runs live on Google Earth Engine; the interface is Streamlit, in English.
 
-Live app: https://wscodemo.streamlit.app/
+**Live app:** https://wscodemo.streamlit.app/
 
-## Status
+By default each object is a patch of one **NMD2023 open-wetland vegetation type**, the mapping Brockmann Geomatics
+made for Naturvårdsverket, so every result also reads per vegetation type. A flag is a reason to look, not a
+condition class.
 
-Every result is computed live on Earth Engine: there is no example or offline data. Without an Earth Engine
-connection the app explains why and the Run button stays off.
+## Try it in one minute
 
-| Phase | Content | Status |
-|---|---|---|
-| 1 | Live analysis: NMD2023 mire objects; Sentinel-2, Dynamic World, Sentinel-1, Hansen; flags and priority | Done |
-| 2 | Every input works: drawn area, Natura 2000 site, box, uploaded extent, demo sites; uploaded or asset objects | Done |
-| 3 | Clean-up, calibration, PDF follow-up report, error handling | In progress |
+1. Step 1 → **Demo site**, then pick a county: Store Mosse (Jönköping), Koppången (Dalarna) or Tervavuoma (Norrbotten).
+2. Press **▶ Run screening** (the objects are already set to NMD wetland). A run takes about 20–60 seconds.
+3. Switch **Show** to **Priority** to see the ranked objects; open **Object detail** for the yearly charts.
 
-## Analysis design (fixed for version 1)
+## What it does
 
-- **Years:** one summer composite per year, **2019–2026** (8 summers). 2018 is left out (extreme drought summer).
-- **Change:** trend across all 8 summers (Sen's slope) **and** start (2019–2020) vs end (2025–2026); a flag needs both.
-- **Season:** same months every year; July–August recommended in all zones.
-- **Forest loss:** Hansen Global Forest Change, loss up to 2025.
-- **Study area:** 1–500 km² per run; up to 250 objects by default (adjustable to 1,000).
-- **Pilot domains:** Jönköping, Dalarna, Norrbotten (preview); chosen with the pilot buttons, not run as a whole.
+| Step | What happens |
+|---|---|
+| Study area | Drawn on the map, a Natura 2000 wetland site, a bounding box, an uploaded extent, or a demo site. Checked against the pilot county outlines, clipped to the county, 1–500 km² |
+| Mire objects | Derived from NMD2023 (connected patches of one vegetation type, ≥ 5 ha by default, largest 250), or your own polygons (GeoJSON, GeoPackage, zipped shapefile, or an Earth Engine table asset such as VMI) |
+| Yearly values | Per object and summer: Sentinel-2 NDVI and NDMI (Cloud Score+ masked medians), Dynamic World trees, converted and water shares, Sentinel-1 VV, and Hansen forest loss 2019–2025 in a ring round the object |
+| Change | Sen's slope across the summers **and** 2019–20 against 2025–26; a flag needs both to agree |
+| Flags | Conversion 3 · Encroachment 2 · Drying 2 · Edge clear-cut 2 · Open-water change 1 |
+| Priority | Score ≥ 4 High · 2–3 Medium · 1 Low · 0 None · fewer than 5 usable summers and no flag: Check data |
+| Outputs | Map coloured by vegetation type or priority, summary cards, ranked table, change by vegetation type, yearly charts per object, GeoJSON and CSV downloads |
+
+Thresholds are editable in step 4 and re-rank the objects at once, without a new Earth Engine run. They are
+starting values until calibration. The full method is in the app's **Method** tab and in the technical document.
+
+**Pilot counties:** Jönköping and Dalarna, with Norrbotten as a north-zone preview (thresholds not calibrated for
+its aapa mires). Above the mountain boundary NMD2023 has no vegetation types, so there are no objects.
+
+## Data and licences
+
+| Data | Producer | Licence | Earth Engine ID / source |
+|---|---|---|---|
+| NMD2023 v2.1, open-wetland vegetation types | Naturvårdsverket (types mapped by Brockmann Geomatics) | CC0 | assets `wcso_nmd2023_wetland_<county>` |
+| Natura 2000 sites, SCI and SPA | Naturvårdsverket (INSPIRE download) | CC0 | assets `wcso_natura2000_sci`, `wcso_natura2000_spa` |
+| County boundaries, *Digitala gränser* | Statistics Sweden (SCB) | CC0 | `pilot_counties.geojson` in this repository |
+| Sentinel-2 L2A | Copernicus (EU, ESA) | Free and open | `COPERNICUS/S2_SR_HARMONIZED` |
+| Sentinel-1 GRD | Copernicus (EU, ESA) | Free and open | `COPERNICUS/S1_GRD` |
+| Cloud Score+ | Google | CC BY 4.0 | `GOOGLE/CLOUD_SCORE_PLUS/V1/S2_HARMONIZED` |
+| Dynamic World V1 | Google, with National Geographic Society and World Resources Institute | CC BY 4.0 | `GOOGLE/DYNAMICWORLD/V1` |
+| Global Forest Change 2000–2025 v1.13 | Hansen / UMD / Google / USGS / NASA | CC BY 4.0 | `UMD/hansen/global_forest_change_2025_v1_13` |
+
+Attribution: *Contains modified Copernicus Sentinel data 2019–2026.* Dynamic World: *produced for the Dynamic World
+Project by Google in partnership with National Geographic Society and World Resources Institute.* Hansen, M. C.,
+et al. 2013. "High-Resolution Global Maps of 21st-Century Forest Cover Change." *Science* 342: 850–853.
+
+The app holds no example data. Without an Earth Engine connection it says so and the Run button stays off.
+
+## Files (flat layout)
+
+```
+app.py                         page layout, run flow, stale-result check, error guard
+wcso_config.py                 pilot counties, demo sites, assets, years, thresholds, flags, colours, NMD classes
+wcso_panels.py                 steps 1–5: study area (Natura 2000, uploads, demos), objects, season, thresholds, run
+wcso_aoi.py                    study-area check, clipping and size (no Earth Engine)
+wcso_io.py                     reading GeoJSON, GeoPackage and zipped shapefiles; coordinate system; Sweden bounds
+wcso_ee.py                     Earth Engine sign-in, NMD wetland count, objects, the four indicator requests,
+                               Natura 2000 sites, caching and plain-language error messages
+wcso_change.py                 Sen's slope, start-to-end change, flags and priority (pure Python)
+wcso_results.py                cards, run line, result tabs, per-type summary, charts, downloads, Method tab
+wcso_map_view.py               Folium map, drawing tools, county outlines, study area, objects layer
+wcso_styles.py, wcso_theme.css styling and theme
+pilot_counties.geojson         Jönköping, Dalarna, Norrbotten outlines (SCB, CC0, WGS84)
+WCSO_natura_wetland_sites.py   one-off Colab script: Natura 2000 sites filtered to wetland, uploaded as assets
+test_ui.py                     34 automated tests (Streamlit AppTest; Earth Engine replaced by test doubles)
+streamlit_config.toml          optional: copy to .streamlit/config.toml for the same theme in Streamlit settings
+requirements.txt, README.md, .gitignore
+```
 
 ## Run locally
 
@@ -33,30 +80,13 @@ connection the app explains why and the Run button stays off.
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 streamlit run app.py
+pytest -q                                               # 34 tests, no Earth Engine needed
 ```
 
-The map loads Leaflet and its tiles from the internet, so it needs a network connection.
+### Earth Engine sign-in
 
-Quick look at results: step 1 → **Demo site**, step 2 → **Derive from NMD wetland**, then **▶ Run screening**.
-
-## Study-area check (step 2a)
-
-Every drawn polygon or bounding box is overlaid on the pilot counties (in SWEREF 99 TM) before a run:
-
-| Study area | Result |
-|---|---|
-| Fully inside a pilot county | accepted; the pilot pills switch to that county |
-| Partly inside | clipped to the county with the largest share; the kept part is shown solid white on the map |
-| Less than 1 km² left after clipping | refused |
-| Outside Jönköping, Dalarna and Norrbotten | refused |
-
-The 1–500 km² size limit applies to the clipped area. The SCB county outlines are generalised
-(about 135–260 vertices per county), so near a border the check is approximate, which is fine for screening.
-
-## Earth Engine (step 2b)
-
-The app signs in with a service-account key kept in **Streamlit secrets** (Manage app → Settings → Secrets),
-never in the repository. The usual layout:
+The app signs in with a **service-account key kept in Streamlit secrets** (Manage app → Settings → Secrets, or
+`.streamlit/secrets.toml` locally, which `.gitignore` keeps out of the repository):
 
 ```toml
 [gcp_service_account]
@@ -69,68 +99,21 @@ client_id = "..."
 token_uri = "https://oauth2.googleapis.com/token"
 ```
 
-Other table names, or the whole key file pasted as one JSON string, are also recognised (see `wcso_ee.py`).
-Optional: `EE_PROJECT = "ee-adeelanwarr8"`. The **Earth Engine status** panel under step 5 shows whether the
-sign-in worked and whether the three NMD wetland assets can be read.
+The whole key file pasted as one JSON string is also accepted (see `wcso_ee.py`). Optional:
+`EE_PROJECT = "ee-adeelanwarr8"`. The service account must be able to read the NMD and Natura 2000 assets; the
+**Earth Engine status** panel under step 5 shows whether the sign-in worked and which assets can be read.
 
-Live so far:
-- the NMD2023 open-wetland area (by code) inside the study area (step 1 and step 2);
-- **mire objects**: with “Derive from NMD wetland”, Run joins the NMD open-wetland pixels in the study area into
-  patches in Earth Engine, keeps those above the minimum size (largest first, up to the object limit) and shows
-  them on the map and in the table with area and dominant NMD type.
+### Performance and reliability
 
-- **change 2019–2026** (phase 1): per object and summer, in four Earth Engine requests run side by side —
-  Sentinel-2 NDVI/NDMI (Cloud Score+ masked), Dynamic World converted/trees/water shares, Sentinel-1 VV, and
-  Hansen forest loss 2019–2025 in a ring round each object. `wcso_change.py` turns them into five flags
-  (Conversion 3, Drying 2, Encroachment 2, Edge clear-cut 2, Open-water change 1), each needing the 2019–2026
-  trend and the 2019–20 → 2025–26 change to agree, and a priority (score ≥ 4 High, 2–3 Medium, 1 Low).
-  Thresholds (step 4) are applied in the app, so changing them needs no new Earth Engine run.
+Four Earth Engine requests run side by side, so a run takes about 10–85 s (Koppången 18 s, Tervavuoma 44 s, a
+483 km² box with 146 objects 85 s). Complete results are cached, so a repeat run takes under a second; failed or
+partial results are not cached, so pressing Run again retries. A single request stops after 4 minutes, and every
+error is shown in plain words with what to change.
 
-## Study areas and objects (phase 2)
+## Limitations
 
-Study area (step 1): draw on the map, a **Natura 2000 site** (Naturvårdsverket SCI/SPA layers uploaded to Earth
-Engine as `wcso_natura2000_sci` and `wcso_natura2000_spa`, made by `WCSO_natura_wetland_sites.py` in Colab; name and code fields are
-detected; a site stored as several features is joined; only sites with at least 10% NMD open wetland are listed
-by default, adjustable), a bounding box, an
-**uploaded extent** (GeoJSON, GeoPackage or zipped shapefile; SWEREF 99 TM or WGS84; all polygons merged), or a
-**demo site** (one Natura 2000 mire per pilot county: Store Mosse, Koppången, Tervavuoma) that also sets NMD objects so one press of Run gives a live result. Every
-area is clipped to the pilot county and must be 1–500 km².
-
-Objects (step 2): derived from NMD2023, **uploaded polygons**, or an **Earth Engine table asset** such as VMI. Your
-own polygons are clipped to the study area, filtered by size, and given their dominant NMD vegetation type and
-NMD wetland share from Earth Engine; the change analysis is the same for all three.
-
-## Files (flat layout)
-
-```
-app.py                    page layout and flow
-wcso_config.py            pilot counties, season zones, thresholds, colours, vegetation classes
-wcso_panels.py            steps 1–5 (study area, mire objects, periods and season, thresholds, run)
-wcso_map_view.py          Folium map, drawing tools, drawn and clipped study area
-wcso_aoi.py               study-area check: inside / clipped / outside the pilot counties
-wcso_io.py                reading uploaded GeoJSON, GeoPackage and zipped shapefiles
-wcso_ee.py                Earth Engine sign-in from secrets, asset check, NMD wetland count, mire objects,
-                          yearly Sentinel-2, Dynamic World, Sentinel-1 and edge forest-loss values per object
-wcso_change.py            Sen's slope, start-vs-end change, the five flags and priority per object
-wcso_results.py           KPI cards, run line, result tabs and the vegetation-type summary
-wcso_styles.py            styling and small HTML blocks
-pilot_counties.geojson    Jönköping, Dalarna, Norrbotten outlines (SCB Digitala gränser, CC0, WGS84)
-test_ui.py                smoke tests: pytest -q
-wcso_theme.css            app theme (green buttons, pills, tabs, slider, checkbox), loaded by wcso_styles.py
-streamlit_config.toml     optional; same colours as Streamlit settings (see below)
-requirements.txt, README.md, .gitignore
-```
-
-### App theme (one folder file)
-
-The theme comes from `wcso_theme.css`, which the app loads itself, so no folder is needed.
-The 50 MB upload limit is checked in the app. `streamlit_config.toml` is optional: copied to
-`.streamlit/config.toml` it also sets the theme in Streamlit's own settings.
-
-## Data sources
-
-- County boundaries: Statistics Sweden (SCB), *Digitala gränser*, CC0.
-- Planned: NMD2023 v2.1 (Naturvårdsverket, CC0), VMI (Naturvårdsverket), Copernicus Sentinel-1/2,
-  Google Dynamic World, Hansen Global Forest Change.
+Flags are proxies for change, not condition classes. NMD sometimes maps raised bogs as open land, so VMI polygons
+are the backup there. The NMD2023 vegetation types have a published accuracy check only in one tile in south-east
+Sweden. Hansen loss is 30 m and runs to 2025. Thresholds are starting values until calibration.
 
 Author: Adeel Anwar · Quantum Geomatics, Stockholm

@@ -11,33 +11,63 @@ from wcso_config import MONTHS, NMD_WETLAND_NAMES, PRIORITY_COLORS, PRIORITY_ORD
 from wcso_styles import kpi
 
 METHOD_MD = """
-**What WCSO does.** It screens open mires for change over 2019–2026 and ranks each object for follow-up by
-IR aerial-photo interpretation and fieldwork. It screens; it does not assess condition.
+**What WCSO does.** It screens open mires for change over eight summers, 2019–2026, and ranks each mire object
+High, Medium, Low or None for follow-up by IR aerial-photo interpretation and fieldwork. A flag is a reason to
+look, not a condition class.
 
-**Coverage and size.** Pilot domains in Jönköping and Dalarna, with Norrbotten as a north-zone preview. A domain
-is the county limited to where Brockmann Geomatics mapped open-wetland vegetation types (NMD2023 v2.1), which
-leaves out the mountain zone. One run covers a study area of 1–500 km² and up to 250 objects.
+**Mire objects.** By default, NMD2023 open-wetland pixels (codes 200 and 211–228) in the study area are joined in
+Earth Engine into connected patches of *one* vegetation type (8-connected, 10 m, SWEREF 99 TM). Patches below the
+minimum size are dropped and the largest are kept up to the object limit. Your own polygons (an upload or an Earth
+Engine asset, such as VMI) are clipped to the study area and given their dominant NMD type and NMD wetland share.
 
-**Analysis years.** One summer composite per year, 2019–2026 (8 summers), in the same months every year. 2018 is
-left out because it was an extreme drought summer. Change is measured two ways: the trend across all 8 summers
-(Sen's slope) and the start (2019–2020) against the end (2025–2026). A flag needs both to agree. Years with too
-few clear observations are skipped; fewer than 5 usable summers marks the object *Check data*.
+**Yearly values.** For each summer, in the same months every year (2018 is left out as an extreme drought summer):
+- *Sentinel-2 L2A*, masked with Cloud Score+ (cs_cdf ≥ 0.60) and the scene classification's snow and shadow
+  classes: median NDVI and NDMI. A summer is usable when the object averages at least 2 clear observations.
+- *Dynamic World*: mean probability of trees; of trees + crops + built ("converted"); and of water.
+- *Sentinel-1* IW VV backscatter (dB), as support for drying.
+- *Hansen Global Forest Change v1.13*: share of a ring round the object (width set in step 3) cleared 2019–2025.
 
-**Indicators per object.** NDVI, NDMI and open water (Sentinel-2, Cloud Score+ masked summer medians), tree
-probability and conversion (Dynamic World), VV wetness as supporting evidence (Sentinel-1), and edge clear-cuts
-(Hansen Global Forest Change, loss up to 2025).
+Values are means over each object at 20 m, requested from Earth Engine in four calls side by side.
 
-**Flags and priority.** Encroachment, drying and edge clear-cut weigh 2, conversion 3 and open-water change 1.
-High ≥ 4 · Medium 2–3 · Low 1 · None 0.
+**Change and flags.** Each variable gets a Sen's slope across the years and the change from 2019–20 to 2025–26.
+A flag needs both to agree: the change passes the threshold T and the slope passes T/7 in the same direction, so a
+single odd summer cannot raise a flag. Thresholds are set in step 4 and apply at once, without a new run.
 
-**Season.** July–August gives the most reliable results everywhere; June–August is acceptable in the south.
+| Flag | Weight | Raised when (default thresholds) |
+|---|---|---|
+| Conversion | 3 | Converted share up by ≥ 0.02 |
+| Encroachment | 2 | NDVI up by ≥ 0.05 with a slope ≥ 0.008 a year, or tree probability up by ≥ 0.10 |
+| Drying | 2 | NDMI down by ≥ 0.05 with a slope ≤ −0.008 a year; "optical + radar" when VV also falls ≥ 1 dB (VV alone never flags) |
+| Edge clear-cut | 2 | ≥ 5% of the ring cleared |
+| Open-water change | 1 | Water probability changed by ≥ 0.05, either way |
 
-**Limitations.** Flags are proxies for change, not condition classes. NMD sometimes maps raised bogs as open
-land, so VMI polygons back them up. NMD2023 vegetation types have a published accuracy check only in
-south-east Sweden. Thresholds are starting values until calibration.
+Score = the sum of the weights: **High** ≥ 4 · **Medium** 2–3 · **Low** 1 · **None** 0. Fewer than 5 usable
+Sentinel-2 summers and no flag → *Check data*. Conversion, water and edge flags still count with few clear summers.
 
-*Sources: Naturvårdsverket (NMD2023, VMI), Copernicus Sentinel-1/2, Google Dynamic World, Hansen/UMD/Google/USGS/NASA
-Global Forest Change, SCB county boundaries (CC0).*
+**Coverage.** Jönköping and Dalarna, with Norrbotten as a north-zone preview (thresholds not calibrated there). A
+study area is 1–500 km² and is clipped to the pilot county. Above the mountain boundary NMD2023 has no vegetation
+types, so there are no objects.
+
+**Limitations.** The thresholds are starting values until calibration against aerial imagery. NMD sometimes maps
+raised bogs as open land; upload VMI polygons there. The NMD2023 vegetation types have a published accuracy check
+only in one tile in south-east Sweden. Hansen loss is 30 m and runs to 2025. NDVI and NDMI also respond to wetness
+and phenology, which the trend-and-change rule reduces but does not remove.
+
+**Data and licences**
+
+| Data | Producer | Licence |
+|---|---|---|
+| NMD2023 v2.1 (open-wetland vegetation types by Brockmann Geomatics) | Naturvårdsverket | CC0 |
+| Natura 2000 sites (SCI, SPA) | Naturvårdsverket | CC0 |
+| County boundaries, *Digitala gränser* | Statistics Sweden (SCB) | CC0 |
+| Sentinel-1 GRD, Sentinel-2 L2A | Copernicus (EU, ESA) | Free and open |
+| Cloud Score+ S2_HARMONIZED | Google | CC BY 4.0 |
+| Dynamic World V1 | Google, with National Geographic Society and World Resources Institute | CC BY 4.0 |
+| Global Forest Change 2000–2025 v1.13 | Hansen / UMD / Google / USGS / NASA | CC BY 4.0 |
+
+*Contains modified Copernicus Sentinel data 2019–2026. Dynamic World: produced for the Dynamic World Project by
+Google in partnership with National Geographic Society and World Resources Institute. Hansen, M. C. et al. 2013,
+Science 342: 850–853.*
 """
 
 
@@ -228,7 +258,6 @@ def live_tabs(real: dict, df: pd.DataFrame):
             _object_detail(real, df)
 
     with tabs_[-1]:
-        st.markdown(LIVE_METHOD_MD)
         st.markdown(METHOD_MD)
 
 
@@ -301,30 +330,6 @@ def _object_detail(real: dict, df: pd.DataFrame):
             tooltip=["Year", "Index", alt.Tooltip("Value:Q", format=".3f")])
         st.altair_chart((line + pts).properties(height=230, title=title), width="stretch")
     st.caption("Faded points: summers with too few clear Sentinel-2 observations (left out of the NDVI/NDMI trend).")
-
-
-LIVE_METHOD_MD = """
-**Objects (live).** Pixels with NMD2023 v2.1 open-wetland codes 200–228 inside the study area are grouped in Earth
-Engine into connected patches of the *same* code (8-connected, 10 m, SWEREF 99 TM). Each patch is one mire object
-with a single vegetation type. Patches below the minimum size are dropped; the largest are kept up to the object
-limit. These are *derived* objects, not an inventory.
-
-**Change (live).** For each summer 2019–2026, in the chosen months, four sources are read per object in Earth
-Engine, side by side:
-- *Sentinel-2 L2A*, masked with Cloud Score+ (cs_cdf ≥ 0.60) and the SCL snow and shadow classes: median NDVI and
-  NDMI, averaged per object at 20 m. A summer counts if the object averages at least 2 clear observations.
-- *Dynamic World*: mean probability of trees + crops + built-up (the "converted" share), trees, and water.
-- *Sentinel-1* IW VV backscatter (dB), as support for drying.
-- *Hansen Global Forest Change 2025 (v1.13)*: share of a ring round the object (width set in step 3) cleared 2019–2025.
-
-Per object and variable: Sen's slope across the years, and 2019–20 against 2025–26. A flag needs both to agree.
-**Conversion (3)**: converted share up by ≥ the threshold. **Drying (2)**: NDMI down; marked "optical + radar"
-when VV also falls. **Encroachment (2)**: NDVI up, or Dynamic World trees up. **Edge clear-cut (2)**: ring loss
-≥ the threshold. **Open-water change (1)**: water share changed either way. Score ≥ 4 High, 2–3 Medium, 1 Low.
-Too few clear Sentinel-2 summers and no other flag → *Check data*.
-
----
-"""
 
 
 def type_legend(fc: dict):
