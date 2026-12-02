@@ -29,7 +29,7 @@ PILOTS = {
                   "domain_km2": 11099, "open_wetland_ha": 44264, "center": (57.52, 14.41), "zoom": 8},
     "Dalarna": {"code": "20", "status": "Pilot", "zone": "central", "typed_pct": 94.4,
                 "domain_km2": 27771, "open_wetland_ha": 199094, "center": (60.97, 14.35), "zoom": 7},
-    "Norrbotten": {"code": "25", "status": "Preview", "zone": "north", "typed_pct": 94.7,
+    "Norrbotten": {"code": "25", "status": "Pilot", "zone": "north", "typed_pct": 94.7,
                    "domain_km2": 52986, "open_wetland_ha": 725148, "center": (66.6, 21.3), "zoom": 6},
 }
 
@@ -50,8 +50,7 @@ DEMO_SITES = {
     "Tervavuoma (Norrbotten)": {"pilot": "Norrbotten", "center": (67.441, 22.902), "zoom": 11,
                                 "natura": ("SCI", "Tervavuoma"),
                                 "bbox": (22.764, 67.395, 23.040, 67.487),
-                                "note": "Aapa-mire complex north-west of Pajala (Norrbotten is a preview county: thresholds "
-                                        "not yet calibrated for the north)."},
+                                "note": "Aapa-mire complex north-west of Pajala, in the north zone."},
 }
 
 # Natura 2000 wetland sites (Naturvårdsverket INSPIRE export) for the pilot counties: one asset per directive, made

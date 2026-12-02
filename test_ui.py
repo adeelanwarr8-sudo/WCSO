@@ -41,7 +41,7 @@ def test_every_area_option_renders():
 
 def test_north_pilot_and_september_warn():
     at = _new()
-    at.pills(key="wcso_pilot").set_value("Norrbotten (preview)").run()
+    at.pills(key="wcso_pilot").set_value("Norrbotten").run()
     at.pills(key="wcso_months").set_value(["Jul", "Aug", "Sep"]).run()
     assert any("September" in w.value for w in at.warning)
 
@@ -120,7 +120,7 @@ def test_county_check_inside_clipped_outside_too_small():
     assert check_bbox(17.9, 59.25, 18.1, 59.35)["status"] == "outside"              # Stockholm
     assert check_bbox(16.142, 60.999, 16.6, 61.0)["status"] == "too_small"          # sliver touching the border
     n = check_bbox(20.1, 67.8, 20.3, 67.9)
-    assert n["county"] == "Norrbotten" and n["county_status"] == "preview"
+    assert n["county"] == "Norrbotten" and n["county_status"] == "pilot"
 
 
 def test_drawing_in_dalarna_switches_pilot_and_clips(monkeypatch):
@@ -373,7 +373,7 @@ def test_demo_site_is_a_real_area_and_sets_nmd_objects(monkeypatch):
     [b for b in at.button if b.label.startswith("▶")][0].click().run()
     assert any("Live · mire objects" in m.value for m in at.markdown)
     for site, county, pill in [("Koppången (Dalarna)", "Dalarna", "Dalarna"),
-                               ("Tervavuoma (Norrbotten)", "Norrbotten", "Norrbotten (preview)")]:
+                               ("Tervavuoma (Norrbotten)", "Norrbotten", "Norrbotten")]:
         at.pills(key="wcso_pilot").set_value(pill).run()     # the county buttons choose the demo
         assert not at.exception, at.exception
         assert any(f"{site}:" in m.value and f"Inside {county}" in m.value for m in at.markdown), site

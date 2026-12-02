@@ -15,7 +15,7 @@ from wcso_styles import step
 
 P = "wcso_"
 AREA_OPTIONS = ["Draw on map", "Natura 2000 site", "Bounding box", "Uploaded extent", "Demo site"]
-PILOT_LABELS = {"Jönköping": "Jönköping", "Dalarna": "Dalarna", "Norrbotten": "Norrbotten (preview)"}
+PILOT_LABELS = {"Jönköping": "Jönköping", "Dalarna": "Dalarna", "Norrbotten": "Norrbotten"}
 
 
 def size_check(area_km2: float) -> tuple[bool, str]:
