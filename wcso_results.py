@@ -11,23 +11,24 @@ from wcso_config import MONTHS, NMD_WETLAND_NAMES, PRIORITY_COLORS, PRIORITY_ORD
 from wcso_styles import kpi
 
 METHOD_MD = """
-**What WCSO does.** It screens open mires for change over eight summers, 2019–2026, and ranks each mire object
-High, Medium, Low or None for follow-up by IR aerial-photo interpretation and fieldwork. A flag is a reason to
+**What WCSO does.** It screens open wetlands (mires) for change over eight summers, 2019–2026, and ranks each
+wetland High, Medium, Low or None for follow-up by aerial-photo interpretation and fieldwork. A flag is a reason to
 look, not a condition class.
 
-**Mire objects.** By default, NMD2023 open-wetland pixels (codes 200 and 211–228) in the study area are joined in
-Earth Engine into connected patches of *one* vegetation type (8-connected, 10 m, SWEREF 99 TM). Patches below the
-minimum size are dropped and the largest are kept up to the object limit. Your own polygons (an upload or an Earth
-Engine asset, such as VMI) are clipped to the study area and given their dominant NMD type and NMD wetland share.
+**Wetlands.** By default, NMD2023 open-wetland pixels (codes 200 and 211–228) in the study area are joined in Earth
+Engine into connected patches of *one* vegetation type (8-connected, 10 m, SWEREF 99 TM). Wetlands smaller than
+10 ha are left out by default, and up to the 250 largest are checked (both adjustable under Advanced settings in
+step 2). Your own wetland outlines, such as VMI polygons, are cut to the study area and given their main NMD type and
+NMD wetland share.
 
-**Yearly values.** For each summer, in the same months every year (2018 is left out as an extreme drought summer):
+**Yearly values.** For each summer, July and August every year:
 - *Sentinel-2 L2A*, masked with Cloud Score+ (cs_cdf ≥ 0.60) and the scene classification's snow and shadow
-  classes: median NDVI and NDMI. A summer is usable when the object averages at least 2 clear observations.
+  classes: median NDVI and NDMI. A summer is usable when the wetland averages at least 2 clear observations.
 - *Dynamic World*: mean probability of trees; of trees + crops + built ("converted"); and of water.
 - *Sentinel-1* IW VV backscatter (dB), as support for drying.
-- *Hansen Global Forest Change v1.13*: share of a ring round the object (width set in step 3) cleared 2019–2025.
+- *Hansen Global Forest Change v1.13*: share of a ring round the wetland (width set in step 3) cleared 2019–2025.
 
-Values are means over each object at 20 m, requested from Earth Engine in four calls side by side.
+Values are means over each wetland at 20 m, requested from Earth Engine in four calls side by side.
 
 **Change and flags.** Each variable gets a Sen's slope across the years and the change from 2019–20 to 2025–26.
 A flag needs both to agree: the change passes the threshold T and the slope passes T/7 in the same direction, so a
@@ -44,11 +45,13 @@ single odd summer cannot raise a flag. Thresholds are set in step 4 and apply at
 Score = the sum of the weights: **High** ≥ 4 · **Medium** 2–3 · **Low** 1 · **None** 0. Fewer than 5 usable
 Sentinel-2 summers and no flag → *Check data*. Conversion, water and edge flags still count with few clear summers.
 
-**Coverage.** Jönköping and Dalarna, with Norrbotten as a north-zone preview (thresholds not calibrated there). A
-study area is 1–500 km² and is clipped to the pilot county. Above the mountain boundary NMD2023 has no vegetation
+**Coverage.** Three pilot counties, one per season zone: Jönköping (south), Dalarna (central) and Norrbotten
+(north). All three use the same thresholds. A study area is 1–500 km² and is clipped to the pilot county. Above the mountain boundary NMD2023 has no vegetation
 types, so there are no objects.
 
-**Limitations.** The thresholds are starting values until calibration against aerial imagery. NMD sometimes maps
+**Limitations.** The thresholds are starting values until calibration against aerial imagery, in all three
+counties. Wet aapa mires in Norrbotten vary naturally from year to year; requiring trend and change to agree guards
+against single wet or dry summers. NMD sometimes maps
 raised bogs as open land; upload VMI polygons there. The NMD2023 vegetation types have a published accuracy check
 only in one tile in south-east Sweden. Hansen loss is 30 m and runs to 2025. NDVI and NDMI also respond to wetness
 and phenology, which the trend-and-change rule reduces but does not remove.
@@ -75,13 +78,13 @@ def empty_state(ee_ok: bool = True):
     if ee_ok:
         st.markdown(
             '<div class="empty"><b>No results yet.</b> 1 · Choose a study area in step 1 (or draw one on the map) · '
-            '2 · Choose the mire objects · 3 · Check the season · then <b>▶ Run screening</b>. '
+            '2 · Choose where the wetlands come from · then <b>▶ Run screening</b>. '
             'A demo site gives a result with one press of Run.</div>', unsafe_allow_html=True)
     else:
         st.markdown(
             '<div class="empty"><b>Earth Engine is not connected, so screening cannot run.</b> All analysis runs '
             'live on Google Earth Engine (NMD2023, Sentinel-1/2, Dynamic World, Hansen forest loss), so results '
-            'appear only once it is connected. See <i>Earth Engine status</i> under step 5 for the reason.</div>',
+            'appear only once it is connected. The reason is shown under the badge at the top right.</div>',
             unsafe_allow_html=True)
 
 
@@ -94,22 +97,22 @@ def _priority_cell_style(v):
 
 
 def no_objects_message(area: dict, objects: dict) -> str:
-    """Why a run found no mire objects, and what to change."""
+    """Why a run found no wetlands, and what to change."""
     min_ha = objects.get("min_ha", 0)
     if objects.get("source") == "Derive from NMD wetland":
         ha = (area.get("nmd") or {}).get("wetland_ha")
         if ha is not None and ha <= 0:
-            return ("There is no NMD2023 open wetland in this study area, so there are no mire objects to screen. "
-                    "Choose an area with mires: a demo site or a Natura 2000 wetland site, for example.")
+            return ("The national wetland map shows no open wetland in this study area, so there is nothing to check. "
+                    "Choose an area with wetlands: a demo site or a Natura 2000 wetland site, for example.")
         have = f"NMD2023 maps {ha:,.0f} ha of open wetland here, but" if ha else "In this study area"
         return (f"{have} no single patch of one vegetation type reaches the minimum size of {min_ha:g} ha. "
-                "Lower the minimum size in step 2, or choose a larger or more mire-rich area.")
+                "Lower the smallest size under Advanced settings in step 2, or choose a larger or wetter area.")
     return (f"None of your polygons overlaps the study area by at least {min_ha:g} ha. Check that the polygons "
             "lie inside the study area (and their coordinate system), or lower the minimum size in step 2.")
 
 
 # ------------------------------------------------------------------ live NMD objects and change analysis
-LIVE_BADGE_OBJ = '<span class="pill pill-ok" style="margin-left:0">Live · mire objects</span> '
+LIVE_BADGE_OBJ = '<span class="pill pill-ok" style="margin-left:0">Live · wetlands</span> '
 LIVE_BADGE_CHG = '<span class="pill pill-ok">Live · change 2019–2026</span> '
 
 CHANGE_COLS = ["ΔNDVI", "ΔNDMI", "ΔConverted", "ΔWater", "Edge loss %", "ΔVV (dB)", "Usable summers",
@@ -166,7 +169,7 @@ def live_kpis(real: dict, df: pd.DataFrame):
         flagged = df.loc[df["Score"] > 0, "Area (ha)"].sum()
         cols = st.columns(5)
         with cols[0]:
-            kpi("Mire objects", shown)
+            kpi("Wetlands", shown)
         with cols[1]:
             kpi("High", f"{counts.get('High', 0)}", PRIORITY_COLORS["High"])
         with cols[2]:
@@ -178,11 +181,11 @@ def live_kpis(real: dict, df: pd.DataFrame):
         return
     cols = st.columns(4)
     with cols[0]:
-        kpi("Mire objects", shown)
+        kpi("Wetlands", shown)
     with cols[1]:
-        kpi("Wetland in objects", f"{df['Area (ha)'].sum():,.0f} ha" if n else "0 ha")
+        kpi("Area of wetlands", f"{df['Area (ha)'].sum():,.0f} ha" if n else "0 ha")
     with cols[2]:
-        kpi("Largest object", f"{df['Area (ha)'].max():,.0f} ha" if n else "–")
+        kpi("Largest wetland", f"{df['Area (ha)'].max():,.0f} ha" if n else "–")
     with cols[3]:
         top = df.groupby("NMD type")["Area (ha)"].sum().sort_values(ascending=False)
         kpi("Largest type by area", top.index[0] if len(top) else "–")
@@ -192,20 +195,20 @@ def live_run_line(area: dict, objects: dict, periods: dict, real: dict, df: pd.D
     months = ", ".join(MONTHS[m] for m in periods["months"])
     ch = real.get("change") or {}
     secs = ch.get("seconds") if isinstance(ch.get("seconds"), dict) else {}
-    timing = f"objects {real['seconds']:.1f} s"
+    timing = f"wetlands found in {real['seconds']:.1f} s"
     if secs:
         short = {"s2": "S2", "dw": "DW", "edge": "Hansen", "s1": "S1"}
         parts = " / ".join(f"{short[k]} {secs[k]:.0f}" for k in ("s2", "dw", "edge", "s1") if k in secs)
         timing += f" · indicators {secs.get('total', 0):.0f} s side by side ({parts} s)"
     wall = real.get("wall_seconds")
     if wall is not None and wall < 2 and real.get("seconds", 0) + secs.get("total", 0) > 3:
-        timing = f"repeat run, from cache in {wall:.1f} s (first run: {timing})"
+        timing = f"from cache in {wall:.1f} s (computed earlier: {timing})"
     sources = [SOURCE_NAMES[k] for k in ("s2", "dw", "edge", "s1") if k in secs]
     extra = f" · ring {ch.get('ring_m', periods.get('edge_m', 100))} m" if "edge" in secs else ""
     badges = LIVE_BADGE_OBJ + (LIVE_BADGE_CHG if has_change(df) else "")
     badges += "".join(f'<span class="pill pill-ok">{n}</span> ' for n in sources)
-    src = {"Derive from NMD wetland": "NMD objects", "Upload polygons": "your polygons",
-           "Earth Engine asset": f"asset {objects.get('asset', '')}"}.get(objects.get("source"), "objects")
+    src = {"Derive from NMD wetland": "national wetland map", "Upload polygons": "your wetlands",
+           "Earth Engine asset": f"asset {objects.get('asset', '')}"}.get(objects.get("source"), "wetlands")
     st.markdown(
         f'<div class="runline">{area["label"]} · {area["pilot"]} · {src} ≥ {objects["min_ha"]:g} ha · '
         f'summers 2019–2026 ({months}) · trend + 2019–20 vs 2025–26{extra} · {timing}<br>{badges}</div>',
@@ -223,17 +226,16 @@ def _style_priority(df: pd.DataFrame):
 
 
 def live_tabs(real: dict, df: pd.DataFrame):
-    fc = real["geojson"]
     change = has_change(df)
-    names = ["Ranked objects", "Change by vegetation type", "Object detail", "Method"] if change \
-        else ["Mire objects", "Objects by vegetation type", "Method"]
+    names = ["Ranked wetlands", "Change by vegetation type", "Wetland detail", "Method"] if change \
+        else ["Wetlands", "Wetlands by vegetation type", "Method"]
     tabs_ = st.tabs(names)
 
     with tabs_[0]:
         cols = ["Object", "Priority", "Score", "Flags", "Evidence", "NMD type", "Area (ha)", "Your id",
                 "NMD wetland %", *CHANGE_COLS] if change \
             else ["Object", "Area (ha)", "NMD type", "NMD code", "Your id", "NMD wetland %", "Priority", *CHANGE_COLS]
-        view = df[[c for c in cols if c in df.columns]]
+        view = df[[c for c in cols if c in df.columns]].rename(columns={"Object": "Wetland"})
         st.dataframe(_style_priority(view) if change else view, hide_index=True, width="stretch",
                      height=min(35 * (len(view) + 1) + 3, 460))
         if change:
@@ -244,10 +246,10 @@ def live_tabs(real: dict, df: pd.DataFrame):
         else:
             st.caption("Change columns and priority are filled by the 2019–2026 Sentinel-2 analysis.")
         c1, c2 = st.columns(2)
-        c1.download_button("⬇ Objects (GeoJSON)", json.dumps(coloured_geojson(real, df)), "wcso_objects.geojson",
+        c1.download_button("⬇ Wetlands (GeoJSON)", json.dumps(coloured_geojson(real, df)), "wcso_wetlands.geojson",
                            "application/geo+json", width="stretch")
         c2.download_button("⬇ Table (CSV)", df.drop(columns=["flags"], errors="ignore").to_csv(index=False),
-                           "wcso_objects.csv", "text/csv", width="stretch")
+                           "wcso_wetlands.csv", "text/csv", width="stretch")
 
     with tabs_[1]:
         if len(df):
@@ -263,7 +265,7 @@ def live_tabs(real: dict, df: pd.DataFrame):
 
 def _by_type(df: pd.DataFrame, change: bool):
     g = df.groupby(["NMD code", "NMD type"])
-    out = g["Area (ha)"].agg(["count", "sum"]).rename(columns={"count": "Objects", "sum": "Area (ha)"})
+    out = g["Area (ha)"].agg(["count", "sum"]).rename(columns={"count": "Wetlands", "sum": "Area (ha)"})
     if change:
         w = df.assign(_w=df["Area (ha)"])
         for col in ("ΔNDVI", "ΔNDMI"):
@@ -287,32 +289,32 @@ def _by_type(df: pd.DataFrame, change: bool):
             x=alt.X("Mean ΔNDVI:Q", title="Area-weighted mean ΔNDVI, 2019–20 → 2025–26"),
             y=alt.Y("NMD type:N", sort="-x", axis=alt.Axis(labelLimit=260)),
             color=alt.Color("color:N", scale=None),
-            tooltip=["NMD type", "Objects", alt.Tooltip("Mean ΔNDVI:Q", format="+.3f"),
+            tooltip=["NMD type", "Wetlands", alt.Tooltip("Mean ΔNDVI:Q", format="+.3f"),
                      alt.Tooltip("Mean ΔNDMI:Q", format="+.3f")])
         st.altair_chart(chart, width="stretch")
         st.caption("Positive ΔNDVI = greener / more vegetation (possible encroachment); "
-                   "negative ΔNDMI = drier. Means are weighted by object area.")
+                   "negative ΔNDMI = drier. Means are weighted by wetland area.")
     else:
         chart = alt.Chart(out).mark_bar().encode(
             x=alt.X("Area (ha):Q"), y=alt.Y("NMD type:N", sort="-x", axis=alt.Axis(labelLimit=260)),
             color=alt.Color("color:N", scale=None),
-            tooltip=["NMD type", "Objects", alt.Tooltip("Area (ha):Q", format=",.0f")])
+            tooltip=["NMD type", "Wetlands", alt.Tooltip("Area (ha):Q", format=",.0f")])
         st.altair_chart(chart, width="stretch")
-        st.caption("Each object is a patch of one NMD vegetation type.")
+        st.caption("Each wetland is a patch of one NMD vegetation type.")
 
 
 def _object_detail(real: dict, df: pd.DataFrame):
     from wcso_change import series_frame
     labels = {int(r["Object"]): f"#{int(r['Object'])} · {r['Priority']} · {r['NMD type']} · {r['Area (ha)']:,.0f} ha"
               for _, r in df.iterrows()}
-    obj = st.selectbox("Object", list(labels), format_func=labels.get, key="wcso_detail_obj")
+    obj = st.selectbox("Wetland", list(labels), format_func=labels.get, key="wcso_detail_obj")
     row = df[df["Object"] == obj].iloc[0]
     st.caption(f"Flags: {row['Flags']} · usable summers: {row['Usable summers']} of 8")
     st.caption(f"Evidence: {row.get('Evidence', '–')}" + (
         f" · edge loss {row['Edge loss %']:.1f}% of the ring" if pd.notna(row.get("Edge loss %")) else ""))
     sf = series_frame(real["change"]["series"], obj)
     if sf.empty:
-        st.info("No satellite values for this object.")
+        st.info("No satellite values for this wetland.")
         return
     panels = [("Sentinel-2 summer median", ["NDVI", "NDMI"], ["#1f5c45", "#2e6fa8"]),
               ("Dynamic World summer share", ["Converted (DW)", "Trees (DW)", "Water (DW)"],
@@ -353,7 +355,7 @@ def type_legend(fc: dict):
 
 def _type_table(df: pd.DataFrame) -> pd.DataFrame:
     g = (df.groupby(["NMD code", "NMD type"])["Area (ha)"].agg(["count", "sum"])
-         .rename(columns={"count": "Objects", "sum": "Area (ha)"}).reset_index()
+         .rename(columns={"count": "Wetlands", "sum": "Area (ha)"}).reset_index()
          .sort_values("Area (ha)", ascending=False))
     tot = g["Area (ha)"].sum()
     g["Share"] = g["Area (ha)"] / tot * 100 if tot else 0
@@ -365,16 +367,16 @@ def type_kpis(df: pd.DataFrame):
     g = _type_table(df) if len(df) else pd.DataFrame()
     cols = st.columns(5)
     with cols[0]:
-        kpi("Mire objects", f"{len(df)}")
+        kpi("Wetlands", f"{len(df)}")
     with cols[1]:
-        kpi("Area of objects", f"{df['Area (ha)'].sum():,.0f} ha" if len(df) else "0 ha")
+        kpi("Area of wetlands", f"{df['Area (ha)'].sum():,.0f} ha" if len(df) else "0 ha")
     for i, (_, r) in enumerate(g.head(3).iterrows()):
         with cols[2 + i]:
             kpi(f"{r['NMD type']} · {r['Share']:.0f}%", f"{r['Area (ha)']:,.0f} ha", nmd_color(r["NMD code"]))
 
 
 def type_summary(df: pd.DataFrame):
-    """Under the map in the vegetation-type view: area by NMD type of the mire objects."""
+    """Under the map in the vegetation-type view: area by NMD type of the wetlands."""
     if not len(df):
         return
     g = _type_table(df)
@@ -385,9 +387,9 @@ def type_summary(df: pd.DataFrame):
     chart = alt.Chart(g).mark_bar().encode(
         x=alt.X("Area (ha):Q"), y=alt.Y("NMD type:N", sort="-x", axis=alt.Axis(labelLimit=260), title=None),
         color=alt.Color("color:N", scale=None),
-        tooltip=["NMD type", "Objects", alt.Tooltip("Area (ha):Q", format=",.0f"),
+        tooltip=["NMD type", "Wetlands", alt.Tooltip("Area (ha):Q", format=",.0f"),
                  alt.Tooltip("Share:Q", format=".0f")])
     st.altair_chart(chart, width="stretch")
-    st.caption("NMD-derived objects are connected patches of one vegetation type; your own polygons are listed "
-               "under their dominant NMD type (grey: no NMD open wetland inside). "
+    st.caption("Wetlands from the national wetland map are patches of one vegetation type; your own outlines "
+               "are listed under their main NMD type (grey: no NMD open wetland inside). "
                "Switch to **Priority** above for the change screening results.")

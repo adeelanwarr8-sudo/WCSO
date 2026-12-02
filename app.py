@@ -23,7 +23,7 @@ from wcso_styles import header, inject_css, priority_legend
 st.set_page_config(page_title=APP_TITLE, page_icon="🌿", layout="wide")
 inject_css()
 EE = wcso_ee.connect()
-header(ee_status="ok" if EE["ok"] else ("error" if EE.get("where") else "off"))
+header(ee_status="ok" if EE["ok"] else ("error" if EE.get("where") else "off"), reason=EE.get("reason", "")[:140])
 
 P = panels.P
 MAP_KEY = "wcso_map"
@@ -58,7 +58,6 @@ with left:
     thresholds = panels.thresholds_panel()
     ready = area["ready"] and objects["ready"] and periods["ready"]
     run, reset = panels.run_panel(ready, ee_ok=EE["ok"])
-    panels.ee_status_panel(EE)
 
 if reset:
     st.session_state[f"{P}do_reset"] = True
@@ -83,7 +82,7 @@ def find_objects(area: dict, objects: dict) -> dict:
     """Mire objects for the run, from the chosen source (same result shape for all three)."""
     county, gk = area["pilot"], geom_key(area)
     if objects["source"] == "Derive from NMD wetland":
-        with st.spinner("Finding mire objects in NMD2023 (Earth Engine)…"):
+        with st.spinner("Finding the wetlands in your area (Earth Engine)…"):
             return wcso_ee.derive_objects(county, gk, float(objects["min_ha"]), int(objects["max_n"]))
     if objects["source"] == "Earth Engine asset":
         with st.spinner(f"Reading {objects['asset']} (Earth Engine)…"):
@@ -107,7 +106,7 @@ if run and live_possible:
         real = find_objects(area, objects)
         if real.get("geojson", {}).get("features"):
             n = len(real["geojson"]["features"])
-            with st.spinner(f"Sentinel-2, Dynamic World, Sentinel-1 and forest loss 2019–2026 for {n} objects "
+            with st.spinner(f"Checking {n} wetlands for change, 2019–2026: Sentinel-2, Dynamic World, Sentinel-1 and forest loss "
                             "(Earth Engine, side by side; usually under a minute)…"):
                 real["change"] = wcso_ee.screen_objects(
                     json.dumps(real["geojson"], sort_keys=True), tuple(periods["months"]), tuple(ANALYSIS_YEARS),
@@ -132,7 +131,7 @@ else:
 
 with right:
     if real and stale:
-        st.info("The study area, object settings, season, edge ring or Sentinel-1 choice changed since the last run. "
+        st.info("The study area, wetland settings, edge ring or Sentinel-1 choice changed since the last run. "
                 "Press **▶ Run screening** again.")
     elif real and "error" in real:
         st.error(f"The run did not finish. {real['error']}")
@@ -156,8 +155,8 @@ with right:
         elif "error" in (real.get("change") or {}):
             st.error(f"The change analysis failed. {real['change']['error']}")
         elif real.get("n_found", 0) > n_obj:
-            st.caption(f"{real['n_found']:,} objects reach the minimum size; the {n_obj:,} largest are screened. "
-                       "To include more, raise Max. objects in step 2, or raise the minimum size or use a smaller "
+            st.caption(f"{real['n_found']:,} wetlands reach the minimum size; the {n_obj:,} largest are checked. "
+                       "To include more, raise the number under Advanced settings in step 2, or raise the minimum size or use a smaller "
                        "area to focus on the largest.")
     else:
         results.empty_state(EE["ok"])

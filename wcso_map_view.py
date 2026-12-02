@@ -125,7 +125,7 @@ def objects_layer(objects: dict | None, colour_by: str) -> folium.FeatureGroup:
     """The only part of the map that changes after a run. Passed to st_folium as feature_group_to_add, so a
     change of colouring or results updates these polygons in place: the base map is not rebuilt, and the
     user's zoom and position are kept."""
-    m = folium.FeatureGroup(name="Mire objects")
+    m = folium.FeatureGroup(name="Wetlands")
     if objects and objects.get("features"):
         objects = display_geojson(objects)
         by_priority = colour_by == "Priority"
@@ -139,7 +139,7 @@ def objects_layer(objects: dict | None, colour_by: str) -> folium.FeatureGroup:
             return {"stroke": False, "weight": 0, "fillColor": col,
                     "fillOpacity": 0.65 if by_priority else (0.3 if off_mire else 0.6)}
 
-        fields, aliases = ["object", "area_ha", "type", "code"], ["Object", "Area (ha)", "NMD type", "NMD code"]
+        fields, aliases = ["object", "area_ha", "type", "code"], ["Wetland", "Area (ha)", "NMD type", "NMD code"]
         if "wetland_share" in objects["features"][0]["properties"]:
             fields += ["source_id", "wetland_share"]
             aliases += ["Your id", "NMD wetland %"]
@@ -147,7 +147,7 @@ def objects_layer(objects: dict | None, colour_by: str) -> folium.FeatureGroup:
             fields += ["priority", "flags", "evidence"]
             aliases += ["Priority", "Flags", "Evidence"]
         folium.GeoJson(
-            objects, name=f"Mire objects by {colour_by.lower()} ({len(objects['features'])})",
+            objects, name=f"Wetlands by {colour_by.lower()} ({len(objects['features'])})",
             style_function=type_style,
             highlight_function=lambda f: {"stroke": True, "color": "#ffffff", "weight": 2, "fillOpacity": 0.85},
             tooltip=folium.GeoJsonTooltip(fields=fields, aliases=aliases),

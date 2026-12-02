@@ -1,7 +1,6 @@
 """Page styling and small HTML building blocks."""
-from pathlib import Path
-
 import html
+from pathlib import Path
 
 import streamlit as st
 
@@ -14,13 +13,14 @@ CSS = f"""
 .wcso-header {{ background:#fff; border:1px solid {COLORS['line']}; border-radius:12px; padding:16px 22px;
                display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px;
                margin-bottom:18px; }}
-.wcso-title {{ font-size:1.45rem; font-weight:700; color:{COLORS['ink']}; margin:0; letter-spacing:-0.01em; }}
-.wcso-sub {{ font-size:0.86rem; color:{COLORS['muted']}; margin-top:2px; }}
+.wcso-title {{ font-size:2.2rem; line-height:1.15; font-weight:700; color:{COLORS['ink']}; margin:0; letter-spacing:-0.01em; }}
+.wcso-sub {{ font-size:0.95rem; line-height:1.5; color:{COLORS['muted']}; margin-top:6px; max-width:62rem; }}
 .pill {{ display:inline-block; padding:3px 10px; border-radius:999px; font-size:0.75rem; font-weight:600;
          margin-left:6px; }}
 .pill-ok {{ background:{COLORS['green_light']}; color:{COLORS['green_dark']}; }}
 .pill-wait {{ background:#fff4e0; color:#7a4b00; }}
 .pill-off {{ background:#eceff1; color:#455a64; }}
+.pill-bad {{ background:#fbebeb; color:#8a3b2f; }}
 .step {{ display:flex; align-items:center; gap:10px; font-weight:600; color:{COLORS['ink']};
          margin:-2px 0 6px 0; font-size:0.98rem; }}
 .step .num {{ background:{COLORS['green']}; color:#fff; border-radius:50%; width:26px; height:26px;
@@ -63,16 +63,20 @@ def inject_css():
     st.markdown(_theme_css() + CSS, unsafe_allow_html=True)
 
 
-def header(ee_status: str = "off"):
+def header(ee_status: str = "off", reason: str = ""):
     pill = {"ok": ('pill-ok', 'Earth Engine connected'),
-            "off": ('pill-off', 'Earth Engine: not connected yet'),
-            "error": ('pill-wait', 'Earth Engine: sign-in failed')}[ee_status]
+            "off": ('pill-bad', 'Earth Engine not connected'),
+            "error": ('pill-bad', 'Earth Engine sign-in failed')}[ee_status]
+    why = (f'<div style="font-size:0.78rem;color:#8a3b2f;margin-top:6px;max-width:16rem">{html.escape(reason)}</div>'
+           if ee_status != "ok" and reason else "")
     st.markdown(
         f"""<div class="wcso-header">
         <div><div class="wcso-title">Wetland Change Screening Observatory</div>
-        <div class="wcso-sub">Satellite screening of open mires for follow-up by IR aerial-photo interpretation
-        and fieldwork · pilot counties in Sweden</div></div>
-        <div><span class="pill {pill[0]}">{pill[1]}</span></div>
+        <div class="wcso-sub">The Wetland Change Screening Observatory (WCSO) screens open wetlands (mires) in
+        Jönköping, Dalarna and Norrbotten for change over eight summers, 2019–2026. Choose an area or load your own
+        survey polygons, and within minutes WCSO ranks every wetland by evidence of drying, encroachment, edge
+        clear-cuts or conversion, ready for follow-up by aerial-photo interpretation and fieldwork.</div></div>
+        <div style="text-align:right"><span class="pill {pill[0]}">{pill[1]}</span>{why}</div>
         </div>""",
         unsafe_allow_html=True,
     )

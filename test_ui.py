@@ -34,17 +34,21 @@ def test_without_ee_nothing_runs_and_no_example_data():
 
 def test_every_area_option_renders():
     at = _new()
-    for opt in ["Draw on map", "Natura 2000 site", "Bounding box", "Uploaded extent", "Demo site"]:
+    assert at.segmented_control(key="wcso_area_kind").options == [
+        "Draw on map", "Natura 2000 site", "Upload study area", "Demo site"]   # no bounding box any more
+    for opt in ["Draw on map", "Natura 2000 site", "Uploaded extent", "Demo site"]:
         at.segmented_control(key="wcso_area_kind").set_value(opt).run()
         assert not at.exception, (opt, at.exception)
 
 
-def test_north_pilot_and_september_warn():
+def test_season_is_july_august_and_plain_wording():
     at = _new()
     at.pills(key="wcso_pilot").set_value("Norrbotten").run()
-    at.pills(key="wcso_months").set_value(["Jul", "Aug", "Sep"]).run()
-    assert any("September" in w.value for w in at.warning)
-
+    assert not at.exception, at.exception
+    text = " ".join(m.value for m in at.markdown)
+    assert "every summer from 2019 to 2026, using July and August images" in text
+    assert "not because of one unusual summer" in text and "2018" not in text
+    assert not [p for p in at.pills if p.key == "wcso_months"]          # no month buttons any more
 
 def test_drawn_area_is_measured():
     from wcso_map_view import drawn_area_km2
@@ -61,25 +65,21 @@ def test_reset_clears_results(monkeypatch):
     at = _new()
     at.segmented_control(key="wcso_area_kind").set_value("Demo site").run()
     [b for b in at.button if b.label.startswith("▶")][0].click().run()
-    assert any("Live · mire objects" in m.value for m in at.markdown)
+    assert any("Live · wetlands" in m.value for m in at.markdown)
     [b for b in at.button if b.label == "Reset"][0].click().run()
     assert not at.exception, at.exception
-    assert not any("Live · mire objects" in m.value for m in at.markdown)
+    assert not any("Live · wetlands" in m.value for m in at.markdown)
 
-def test_bounding_box_size_limits(monkeypatch):
+def test_drawn_area_size_limits(monkeypatch):
     _connected(monkeypatch)
-    at = _new()
-    at.segmented_control(key="wcso_area_kind").set_value("Bounding box").run()
-    at.segmented_control(key="wcso_obj_src").set_value("Derive from NMD wetland").run()
-    run = lambda: [b for b in at.button if b.label.startswith("▶")][0]
-    assert not run().disabled                      # default box ~150 km²: allowed
-    at.number_input(key="wcso_e").set_value(15.5).run()   # ~1,250 km²: refused
-    assert run().disabled
-    at.number_input(key="wcso_e").set_value(13.86).run()  # 0.6 km x 13 km ≈ 8 km²: allowed
-    assert not run().disabled
-    at.number_input(key="wcso_e").set_value(13.851).run() # 0.06 km x 13 km ≈ 0.8 km²: below minimum
-    assert run().disabled
-
+    run = lambda at: [b for b in at.button if b.label.startswith("▶")][0]
+    for box, allowed in [((13.85, 57.23, 14.05, 57.35), True),      # ~160 km²
+                         ((13.85, 57.23, 15.50, 57.35), False),     # ~1,300 km²: too large
+                         ((13.85, 57.23, 13.851, 57.35), False)]:   # ~0.8 km²: below the minimum
+        at = _new()
+        at.session_state["wcso_map"] = {"all_drawings": [_rect(*box)]}
+        at.run()
+        assert run(at).disabled != allowed, box
 
 def test_fixed_analysis_years_and_no_pilot_county_option():
     at = _new()
@@ -144,18 +144,6 @@ def test_drawing_outside_pilot_counties_blocks_run():
     assert [b for b in at.button if b.label.startswith("▶")][0].disabled
 
 
-def test_bounding_box_in_dalarna_switches_pilot():
-    at = _new()
-    at.segmented_control(key="wcso_area_kind").set_value("Bounding box").run()
-    at.number_input(key="wcso_w").set_value(14.4).run()
-    at.number_input(key="wcso_e").set_value(14.6).run()
-    at.number_input(key="wcso_s").set_value(61.05).run()
-    at.number_input(key="wcso_n").set_value(61.15).run()
-    assert not at.exception, at.exception
-    assert at.session_state["wcso_pilot"] == "Dalarna"
-    assert any("Inside Dalarna" in m.value for m in at.markdown)
-
-
 # ------------------------------------------------------------------ step 2b: Earth Engine (stand-in, no network)
 def test_service_account_key_is_found_in_common_secret_layouts():
     import json
@@ -201,7 +189,7 @@ def test_no_wetland_found_warns(monkeypatch):
 
 def test_without_secrets_app_says_not_connected():
     at = _new()
-    assert any("not connected yet" in m.value for m in at.markdown)
+    assert any("Earth Engine not connected" in m.value for m in at.markdown)
 
 
 # ------------------------------------------------------------------ step 2c: live NMD objects (stand-in)
@@ -234,7 +222,7 @@ def test_run_with_ee_shows_live_objects_not_examples(monkeypatch):
     [b for b in at.button if b.label.startswith("▶")][0].click().run()
     assert not at.exception, at.exception
     assert len(at.tabs) == 0                                   # vegetation-type view: summary, not example tabs
-    assert any("Live · mire objects" in m.value for m in at.markdown)
+    assert any("Live · wetlands" in m.value for m in at.markdown)
     assert any("Area by NMD vegetation type" in m.value for m in at.markdown)
     assert any("Fastmattemyr, mager" in str(d.value.data if hasattr(d.value, "data") else d.value)
                for d in at.dataframe)
@@ -291,7 +279,7 @@ def test_change_analysis_ranks_objects(monkeypatch):
     assert at.segmented_control(key="wcso_colour_by").value == "Vegetation type"
     assert len(at.tabs) == 0 and any("Area by NMD vegetation type" in m.value for m in at.markdown)
     at.segmented_control(key="wcso_colour_by").set_value("Priority").run()
-    assert [t.label for t in at.tabs] == ["Ranked objects", "Change by vegetation type", "Object detail", "Method"]
+    assert [t.label for t in at.tabs] == ["Ranked wetlands", "Change by vegetation type", "Wetland detail", "Method"]
     assert any("Live · change 2019–2026" in m.value and "Dynamic World" in m.value for m in at.markdown)
     table = _ranked(at)
     assert list(table["Priority"])[:2] == ["High", "Check data"]
@@ -371,7 +359,7 @@ def test_demo_site_is_a_real_area_and_sets_nmd_objects(monkeypatch):
     assert any("Store Mosse (Jönköping):" in m.value and "Natura 2000 SCI “Store mosse nationalpark”" in m.value
                and "Inside Jönköping" in m.value for m in at.markdown)
     [b for b in at.button if b.label.startswith("▶")][0].click().run()
-    assert any("Live · mire objects" in m.value for m in at.markdown)
+    assert any("Live · wetlands" in m.value for m in at.markdown)
     for site, county, pill in [("Koppången (Dalarna)", "Dalarna", "Dalarna"),
                                ("Tervavuoma (Norrbotten)", "Norrbotten", "Norrbotten")]:
         at.pills(key="wcso_pilot").set_value(pill).run()     # the county buttons choose the demo
@@ -530,7 +518,7 @@ def test_empty_area_explains_why(monkeypatch):
     monkeypatch.setattr(wcso_ee, "wetland_in_area", lambda c, g: {"by_code": {}, "wetland_ha": 0.0, "seconds": 0.1})
     at = _new()
     _run_demo(at)
-    assert any("no NMD2023 open wetland in this study area" in w.value for w in at.warning)
+    assert any("shows no open wetland in this study area" in w.value for w in at.warning)
 
 
 def test_capped_object_count_is_explained(monkeypatch):
@@ -540,4 +528,28 @@ def test_capped_object_count_is_explained(monkeypatch):
     monkeypatch.setattr(wcso_ee, "screen_objects", _fake_change)
     at = _new()
     _run_demo(at)
-    assert any("1,234 objects reach the minimum size; the 2 largest are screened" in c.value for c in at.caption)
+    assert any("1,234 wetlands reach the minimum size; the 2 largest are checked" in c.value for c in at.caption)
+
+
+# ------------------------------------------------------------------ plain-language UI (Dec 2026)
+def test_header_text_and_no_engine_details(monkeypatch):
+    _connected(monkeypatch)
+    at = _new()
+    text = " ".join(m.value for m in at.markdown)
+    assert "screens open wetlands (mires) in" in text and "eight summers, 2019–2026" in text
+    assert "Earth Engine connected" in text
+    assert "Service account" not in text and "wetland asset" not in text    # status panel removed
+    assert not [e for e in at.expander if "Earth Engine status" in e.label]
+
+
+def test_wetland_sources_and_size_sentence():
+    at = _new()
+    sc = at.segmented_control(key="wcso_obj_src")
+    assert sc.options == ["National wetland map", "Upload my own wetlands"]   # no Earth Engine asset option
+    assert any("Wetlands (mires) of **10 ha or more** are checked, up to the **250 largest**" in m.value
+               for m in at.markdown)
+    assert any(e.label == "Advanced settings" for e in at.expander)
+    at.number_input(key="wcso_minha").set_value(5.0).run()
+    assert any("Wetlands (mires) of **5 ha or more**" in m.value for m in at.markdown)
+    sc.set_value("Upload polygons").run()
+    assert any("wetland inventory (VMI) or field survey" in c.value for c in at.caption)
