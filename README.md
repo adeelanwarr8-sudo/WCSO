@@ -31,8 +31,8 @@ condition class.
 Thresholds are editable in step 4 and re-rank the objects at once, without a new Earth Engine run. They are
 starting values until calibration. The full method is in the app's **Method** tab and in the technical document.
 
-**Pilot counties:** Jönköping, Dalarna and Norrbotten, one per season zone (south, central, north), all with the
-same thresholds. Above the mountain boundary NMD2023 has no vegetation types, so there are no objects.
+**Pilot counties:** Jönköping and Dalarna, with Norrbotten as a north-zone preview (thresholds not calibrated for
+its aapa mires). Above the mountain boundary NMD2023 has no vegetation types, so there are no objects.
 
 ## Data and licences
 
@@ -106,7 +106,7 @@ The whole key file pasted as one JSON string is also accepted (see `wcso_ee.py`)
 ### Performance and reliability
 
 Four Earth Engine requests run side by side, so a run takes about 10–85 s (Koppången 18 s, Tervavuoma 44 s, a
-483 km² box with 146 objects 85 s). Complete results are cached, so running the same area again takes under a second, for any visitor; failed or
+483 km² box with 146 objects 85 s). Complete results are cached, so a repeat run takes under a second; failed or
 partial results are not cached, so pressing Run again retries. A single request stops after 4 minutes, and every
 error is shown in plain words with what to change.
 
@@ -114,7 +114,6 @@ error is shown in plain words with what to change.
 
 Flags are proxies for change, not condition classes. NMD sometimes maps raised bogs as open land, so VMI polygons
 are the backup there. The NMD2023 vegetation types have a published accuracy check only in one tile in south-east
-Sweden. Hansen loss is 30 m and runs to 2025. Thresholds are starting values until calibration, in all three
-counties; Norrbotten's wet aapa mires vary naturally from year to year.
+Sweden. Hansen loss is 30 m and runs to 2025. Thresholds are starting values until calibration.
 
 Author: Adeel Anwar · Quantum Geomatics, Stockholm

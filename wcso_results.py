@@ -44,13 +44,11 @@ single odd summer cannot raise a flag. Thresholds are set in step 4 and apply at
 Score = the sum of the weights: **High** ≥ 4 · **Medium** 2–3 · **Low** 1 · **None** 0. Fewer than 5 usable
 Sentinel-2 summers and no flag → *Check data*. Conversion, water and edge flags still count with few clear summers.
 
-**Coverage.** Three pilot counties, one per season zone: Jönköping (south), Dalarna (central) and Norrbotten
-(north). All three use the same thresholds. A study area is 1–500 km² and is clipped to the pilot county. Above the mountain boundary NMD2023 has no vegetation
+**Coverage.** Jönköping and Dalarna, with Norrbotten as a north-zone preview (thresholds not calibrated there). A
+study area is 1–500 km² and is clipped to the pilot county. Above the mountain boundary NMD2023 has no vegetation
 types, so there are no objects.
 
-**Limitations.** The thresholds are starting values until calibration against aerial imagery, in all three
-counties. Wet aapa mires in Norrbotten vary naturally from year to year; requiring trend and change to agree guards
-against single wet or dry summers. NMD sometimes maps
+**Limitations.** The thresholds are starting values until calibration against aerial imagery. NMD sometimes maps
 raised bogs as open land; upload VMI polygons there. The NMD2023 vegetation types have a published accuracy check
 only in one tile in south-east Sweden. Hansen loss is 30 m and runs to 2025. NDVI and NDMI also respond to wetness
 and phenology, which the trend-and-change rule reduces but does not remove.
@@ -201,7 +199,7 @@ def live_run_line(area: dict, objects: dict, periods: dict, real: dict, df: pd.D
         timing += f" · indicators {secs.get('total', 0):.0f} s side by side ({parts} s)"
     wall = real.get("wall_seconds")
     if wall is not None and wall < 2 and real.get("seconds", 0) + secs.get("total", 0) > 3:
-        timing = f"from cache in {wall:.1f} s (computed earlier: {timing})"
+        timing = f"repeat run, from cache in {wall:.1f} s (first run: {timing})"
     sources = [SOURCE_NAMES[k] for k in ("s2", "dw", "edge", "s1") if k in secs]
     extra = f" · ring {ch.get('ring_m', periods.get('edge_m', 100))} m" if "edge" in secs else ""
     badges = LIVE_BADGE_OBJ + (LIVE_BADGE_CHG if has_change(df) else "")
