@@ -167,7 +167,7 @@ def tabs(df: pd.DataFrame):
 
 
 # ------------------------------------------------------------------ live NMD objects and change analysis
-LIVE_BADGE_OBJ = '<span class="pill pill-ok" style="margin-left:0">Live · NMD2023 objects</span> '
+LIVE_BADGE_OBJ = '<span class="pill pill-ok" style="margin-left:0">Live · mire objects</span> '
 LIVE_BADGE_CHG = '<span class="pill pill-ok">Live · change 2019–2026</span> '
 
 CHANGE_COLS = ["ΔNDVI", "ΔNDMI", "ΔConverted", "ΔWater", "Edge loss %", "ΔVV (dB)", "Usable summers",
@@ -178,8 +178,11 @@ SOURCE_NAMES = {"s2": "Sentinel-2", "dw": "Dynamic World", "s1": "Sentinel-1", "
 def live_frame(real: dict, thresholds: dict) -> pd.DataFrame:
     """Objects table, joined with the change analysis when it is there (thresholds are applied here, live)."""
     rows = [f["properties"] for f in real["geojson"].get("features", [])]
-    df = pd.DataFrame(rows, columns=["object", "area_ha", "type", "code"]).rename(
-        columns={"object": "Object", "area_ha": "Area (ha)", "type": "NMD type", "code": "NMD code"})
+    user = bool(rows) and "wetland_share" in rows[0]
+    cols = ["object", "area_ha", "type", "code"] + (["source_id", "wetland_share"] if user else [])
+    df = pd.DataFrame(rows, columns=cols).rename(
+        columns={"object": "Object", "area_ha": "Area (ha)", "type": "NMD type", "code": "NMD code",
+                 "source_id": "Your id", "wetland_share": "NMD wetland %"})
     ch = real.get("change") or {}
     if "series" in ch and len(df):
         from wcso_change import analyse
@@ -256,8 +259,10 @@ def live_run_line(area: dict, objects: dict, periods: dict, real: dict, df: pd.D
     extra = f" · ring {ch.get('ring_m', periods.get('edge_m', 100))} m" if "edge" in secs else ""
     badges = LIVE_BADGE_OBJ + (LIVE_BADGE_CHG if has_change(df) else "")
     badges += "".join(f'<span class="pill pill-ok">{n}</span> ' for n in sources)
+    src = {"Derive from NMD wetland": "NMD objects", "Upload polygons": "your polygons",
+           "Earth Engine asset": f"asset {objects.get('asset', '')}"}.get(objects.get("source"), "objects")
     st.markdown(
-        f'<div class="runline">{area["label"]} · {area["pilot"]} · objects ≥ {objects["min_ha"]:g} ha · '
+        f'<div class="runline">{area["label"]} · {area["pilot"]} · {src} ≥ {objects["min_ha"]:g} ha · '
         f'summers 2019–2026 ({months}) · trend + 2019–20 vs 2025–26{extra} · {timing}<br>{badges}</div>',
         unsafe_allow_html=True)
     for k, err in (ch.get("errors") or {}).items():
@@ -283,8 +288,9 @@ def live_tabs(real: dict, df: pd.DataFrame):
         if real["n_found"] > len(df):
             st.caption(f"{real['n_found']} patches reach the minimum size; the {len(df)} largest are kept. "
                        "Raise the minimum size or use a smaller area to keep all of them.")
-        cols = ["Object", "Priority", "Score", "Flags", "Evidence", "NMD type", "Area (ha)", *CHANGE_COLS] if change \
-            else ["Object", "Area (ha)", "NMD type", "NMD code", "Priority", *CHANGE_COLS]
+        cols = ["Object", "Priority", "Score", "Flags", "Evidence", "NMD type", "Area (ha)", "Your id",
+                "NMD wetland %", *CHANGE_COLS] if change \
+            else ["Object", "Area (ha)", "NMD type", "NMD code", "Your id", "NMD wetland %", "Priority", *CHANGE_COLS]
         view = df[[c for c in cols if c in df.columns]]
         st.dataframe(_style_priority(view) if change else view, hide_index=True, width="stretch",
                      height=min(35 * (len(view) + 1) + 3, 460))
@@ -465,5 +471,6 @@ def type_summary(df: pd.DataFrame):
         tooltip=["NMD type", "Objects", alt.Tooltip("Area (ha):Q", format=",.0f"),
                  alt.Tooltip("Share:Q", format=".0f")])
     st.altair_chart(chart, width="stretch")
-    st.caption("Mire objects are connected NMD2023 patches of one vegetation type, at least the minimum size. "
+    st.caption("NMD-derived objects are connected patches of one vegetation type; your own polygons are listed "
+               "under their dominant NMD type (grey: no NMD open wetland inside). "
                "Switch to **Priority** above for the change screening results.")

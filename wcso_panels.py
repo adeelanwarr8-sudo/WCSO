@@ -6,9 +6,10 @@ import json
 import streamlit as st
 
 from wcso_config import (ANALYSIS_YEARS, DEFAULT_THRESHOLDS, DEMO_SITES, END_YEARS, HANSEN_LAST_YEAR, MAX_AOI_KM2, MAX_UPLOAD_MB,
-                         MIN_AOI_KM2, MIN_USABLE_YEARS, MONTHS, NATURA_EXAMPLES, NMD_WETLAND_ASSETS, NMD_WETLAND_NAMES,
+                         MIN_AOI_KM2, MIN_USABLE_YEARS, MONTHS, NATURA_ASSETS, NMD_WETLAND_ASSETS, NMD_WETLAND_NAMES,
                          PILOTS, SEASON_ZONES, START_YEARS)
-from wcso_aoi import check_bbox, check_feature, describe
+from wcso_aoi import check_bbox, check_feature, check_geometry, describe, pilot_counties_tm
+from wcso_io import CRS_CHOICES, file_key, read_vector, union_geometry
 from wcso_map_view import drawn_centroid
 from wcso_styles import step
 
@@ -72,6 +73,16 @@ def sync_pilot_from_bbox():
         ss[f"{P}pilot"] = PILOT_LABELS[res["county"]]
 
 
+def _demo_defaults():
+    """Choosing a demo site sets the objects to NMD wetland, so one press of Run gives a live result."""
+    st.session_state[f"{P}obj_src"] = "Derive from NMD wetland"
+
+
+def _area_kind_changed():
+    if st.session_state.get(f"{P}area_kind") == "Demo site":
+        _demo_defaults()
+
+
 def zone_for_lat(lat: float) -> str:
     if lat < 60:
         return "south"
@@ -81,11 +92,36 @@ def zone_for_lat(lat: float) -> str:
 
 
 # ------------------------------------------------------------------ step 1
+def show_area(out: dict, res: dict, title: str, ee_ok: bool, extra: list | None = None) -> bool:
+    """Info box for a checked study area (county, size, NMD wetland) and fill `out`. Returns ready."""
+    ok, size_status = area_ready(res)
+    lines = [f"<b>{title}</b>", *(extra or []), county_line(res)]
+    if size_status:
+        lines.append(size_status)
+    nmd_html, nmd = nmd_check(res, ok, ee_ok)
+    if nmd_html:
+        lines.append(nmd_html)
+    st.markdown(f'<div class="infobox">{"<br>".join(lines)}</div>', unsafe_allow_html=True)
+    out.update(county_check=res, geometry=res["clipped_geojson"], nmd=nmd, ready=ok)
+    if res["county"]:
+        out["pilot"] = res["county"]
+    return ok
+
+
+@st.cache_data(show_spinner=False)
+def county_geojson_wgs(county: str) -> str:
+    """Pilot county outline (WGS84, lightly simplified) as a GeoJSON string, for Earth Engine filters."""
+    from shapely.geometry import mapping
+    from wcso_aoi import _TO_WGS, transform
+    g, _ = pilot_counties_tm()[county]
+    return json.dumps(mapping(transform(_TO_WGS, g.simplify(200))))
+
+
 def study_area_panel(drawings: list | None, ee_ok: bool = False) -> dict:
     with st.container(border=True):
         header = st.empty()
         kind = st.segmented_control("Area type", AREA_OPTIONS, default="Draw on map", key=f"{P}area_kind",
-                                    label_visibility="collapsed") or "Draw on map"
+                                    label_visibility="collapsed", on_change=_area_kind_changed) or "Draw on map"
         pilot_label = st.pills("Pilot domain", list(PILOT_LABELS.values()),
                                default=None if f"{P}pilot" in st.session_state else "Jönköping",
                                key=f"{P}pilot") or "Jönköping"
@@ -124,12 +160,39 @@ def study_area_panel(drawings: list | None, ee_ok: bool = False) -> dict:
                             f'clipped off. Size {MIN_AOI_KM2}–{MAX_AOI_KM2} km².</div>', unsafe_allow_html=True)
                 out["ready"] = False
         elif kind == "Natura 2000 site":
-            q = st.text_input("Filter site names", key=f"{P}n2k_q", placeholder="e.g. mosse")
-            names = [n for n in NATURA_EXAMPLES[pilot] if q.lower() in n.lower()] or NATURA_EXAMPLES[pilot]
-            site = st.selectbox(f"Site in {pilot} ({len(names)} shown)", names, key=f"{P}n2k")
-            st.caption(f"Example list. The full Natura 2000 layer is connected in a later step; "
-                       f"sites larger than {MAX_AOI_KM2} km² will be refused.")
-            out["label"] = site
+            out["ready"] = False
+            if not ee_ok:
+                st.info("Natura 2000 sites are read from Earth Engine, which is not connected.")
+            else:
+                from wcso_ee import natura_geometry, natura_layers, natura_sites
+                layers = natura_layers()
+                if not any(v.get("ok") for v in layers.values()):
+                    st.warning("The Natura 2000 layer is not uploaded yet. Upload Naturvårdsverket's SCI and SPA "
+                               "shapefiles to Earth Engine as " + " and ".join(f"`{a_}`" for a_ in NATURA_ASSETS.values())
+                               + ".")
+                else:
+                    with st.spinner(f"Listing Natura 2000 sites in {pilot}…"):
+                        sites = natura_sites(pilot, county_geojson_wgs(pilot))
+                    q = st.text_input("Filter site names", key=f"{P}n2k_q", placeholder="e.g. mosse")
+                    shown = [t for t in sites if q.lower() in t[0].lower()] if q else sites
+                    if not shown:
+                        st.caption(f"No site matches “{q}” among {len(sites)} sites in {pilot}.")
+                    else:
+                        labels = [t[0] for t in shown]
+                        pick = st.selectbox(f"Site in {pilot} ({len(shown)} of {len(sites)})", labels,
+                                            key=f"{P}n2k")
+                        _, kind_, code = shown[labels.index(pick)]
+                        with st.spinner("Reading the site boundary…"):
+                            geom = natura_geometry(kind_, code)
+                        from shapely.geometry import shape
+                        res = check_geometry(shape(geom))
+                        show_area(out, res, f"{pick.split(' · ')[0]}: {res['drawn_km2']:,.1f} km²", ee_ok,
+                                  [f"Natura 2000 {kind_} · {code}"])
+                        out["label"] = f"Natura 2000: {pick.split(' · ')[0]}"
+                        out["site_geojson"] = {"type": "Feature", "properties": {}, "geometry": geom}
+                    missing = [k for k, v in layers.items() if not v.get("ok")]
+                    if missing:
+                        st.caption("Not loaded: " + ", ".join(f"{k} ({layers[k]['reason']})" for k in missing))
         elif kind == "Bounding box":
             c1, c2 = st.columns(2)
             w = c1.number_input("West (lon)", value=13.85, format="%.4f", key=f"{P}w", on_change=sync_pilot_from_bbox)
@@ -137,71 +200,99 @@ def study_area_panel(drawings: list | None, ee_ok: bool = False) -> dict:
             s = c1.number_input("South (lat)", value=57.23, format="%.4f", key=f"{P}s", on_change=sync_pilot_from_bbox)
             n = c2.number_input("North (lat)", value=57.35, format="%.4f", key=f"{P}n", on_change=sync_pilot_from_bbox)
             if e > w and n > s:
-                res = check_bbox(w, s, e, n)
-                ok, size_status = area_ready(res)
-                lines = [f'<b>Box: {res["drawn_km2"]:,.1f} km²</b>', county_line(res)]
-                if size_status:
-                    lines.append(size_status)
-                nmd_html, nmd = nmd_check(res, ok, ee_ok)
-                if nmd_html:
-                    lines.append(nmd_html)
-                st.markdown(f'<div class="infobox">{"<br>".join(lines)}</div>', unsafe_allow_html=True)
-                out.update(county_check=res, geometry=res["clipped_geojson"], nmd=nmd)
-                if res["county"]:
-                    out["pilot"] = res["county"]
+                ok = show_area(out, check_bbox(w, s, e, n), f"Box: {check_bbox(w, s, e, n)['drawn_km2']:,.1f} km²",
+                               ee_ok)
             else:
                 ok = False
                 st.error("East must be greater than west, and north greater than south.")
             out.update(lat=(s + n) / 2, label=f"Box {w:.2f}–{e:.2f}°E, {s:.2f}–{n:.2f}°N", ready=ok)
         elif kind == "Uploaded extent":
-            st.markdown('<div class="infobox">The extent of the polygons uploaded in step 2 becomes the study area '
-                        f'(size {MIN_AOI_KM2}–{MAX_AOI_KM2} km²).</div>', unsafe_allow_html=True)
+            out["ready"] = False
+            f = st.file_uploader("Study area (GeoJSON, GeoPackage or zipped shapefile)",
+                                 type=["geojson", "json", "gpkg", "zip"], key=f"{P}extent_file")
+            crs_label = st.selectbox("Coordinate system", list(CRS_CHOICES), key=f"{P}extent_crs")
+            if f is not None:
+                data = f.getvalue()
+                if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
+                    st.error(f"{f.name} is larger than {MAX_UPLOAD_MB} MB.")
+                else:
+                    r = read_vector(data, f.name, CRS_CHOICES[crs_label])
+                    if "error" in r:
+                        st.error(r["error"])
+                    else:
+                        geom = union_geometry(r["geojson"])
+                        res = check_geometry(geom)
+                        show_area(out, res, f"{f.name}: {res['drawn_km2']:,.1f} km²", ee_ok,
+                                  [f"{r['n']} polygon{'s' if r['n'] != 1 else ''} merged · CRS {r['crs']}"])
+                        out["label"] = f"Uploaded extent {f.name}"
+                        out["site_geojson"] = {"type": "Feature", "properties": {},
+                                               "geometry": json.loads(json.dumps(geom.__geo_interface__))}
+            else:
+                st.caption(f"All polygons in the file are merged into one study area (size "
+                           f"{MIN_AOI_KM2}–{MAX_AOI_KM2} km², clipped to the pilot county).")
         else:
-            demos = [k for k, v in DEMO_SITES.items() if v["pilot"] == pilot] or list(DEMO_SITES)
-            site = st.selectbox("Demo site", demos, key=f"{P}demo")
-            out.update(lat=DEMO_SITES[site]["center"][0], label=site)
+            demos = list(DEMO_SITES)
+            site = st.selectbox("Demo site", demos, key=f"{P}demo", on_change=_demo_defaults)
+            d = DEMO_SITES[site]
+            res = check_bbox(*d["bbox"])
+            show_area(out, res, f"{site}: {res['drawn_km2']:,.1f} km²", ee_ok, [d["note"]])
+            out.update(lat=d["center"][0], label=site)
+            if ee_ok and st.session_state.get(f"{P}obj_src") == "Derive from NMD wetland" and out["ready"]:
+                st.caption("Objects are set to NMD wetland: press **▶ Run screening** for a live result.")
         with header:
             step(1, "Study area", "ready" if out["ready"] else "wait")
     return out
 
 
 # ------------------------------------------------------------------ step 2
-def objects_panel(area_kind: str, nmd: dict | None = None) -> dict:
+def objects_panel(area_kind: str, nmd: dict | None = None, ee_ok: bool = False) -> dict:
     with st.container(border=True):
         header = st.empty()
         src = st.segmented_control("Object source", ["Upload polygons", "Earth Engine asset", "Derive from NMD wetland"],
-                                   default="Upload polygons", key=f"{P}obj_src",
-                                   label_visibility="collapsed") or "Upload polygons"
-        ready = False
+                                   default=None if f"{P}obj_src" in st.session_state else "Upload polygons",
+                                   key=f"{P}obj_src", label_visibility="collapsed") or "Upload polygons"
+        ready, extra = False, {}
         if src == "Upload polygons":
             f = st.file_uploader("Mire polygons (GeoJSON, GeoPackage or zipped shapefile)",
                                  type=["geojson", "json", "gpkg", "zip"], key=f"{P}upload")
-            st.selectbox("Coordinate system", ["Read from file (SWEREF 99 TM if missing)", "WGS84"], key=f"{P}crs")
-            if f is not None and f.size > MAX_UPLOAD_MB * 1024 * 1024:
-                st.error(f"{f.name} is {f.size / 1024 / 1024:.0f} MB. The limit is {MAX_UPLOAD_MB} MB; "
-                         "simplify or clip the polygons first.")
-                f = None
-            ready = f is not None
+            crs_label = st.selectbox("Coordinate system", list(CRS_CHOICES), key=f"{P}crs")
             if f is not None:
-                st.caption(f"{f.name} received. Reading polygons comes in a later step.")
+                data = f.getvalue()
+                if len(data) > MAX_UPLOAD_MB * 1024 * 1024:
+                    st.error(f"{f.name} is {len(data) / 1024 / 1024:.0f} MB. The limit is {MAX_UPLOAD_MB} MB; "
+                             "simplify or clip the polygons first.")
+                else:
+                    r = read_vector(data, f.name, CRS_CHOICES[crs_label])
+                    if "error" in r:
+                        st.error(r["error"])
+                    else:
+                        st.markdown(f'<div class="infobox"><b>{f.name}</b>: {r["n"]:,} polygons · CRS {r["crs"]}<br>'
+                                    'Each polygon is one object, clipped to the study area. Its dominant NMD '
+                                    'vegetation type is added from Earth Engine.</div>', unsafe_allow_html=True)
+                        ready = True
+                        extra = {"features": r["geojson"], "key": f"upload:{file_key(data)}:{f.name}"}
         elif src == "Earth Engine asset":
-            a = st.text_input("Asset id", placeholder="projects/ee-adeelanwarr8/assets/wcso/vmi_jonkoping",
-                              key=f"{P}asset")
-            ready = bool(a)
+            a = st.text_input("Asset id (a table of mire polygons, e.g. VMI)",
+                              placeholder="projects/ee-adeelanwarr8/assets/vmi_jonkoping", key=f"{P}asset").strip()
+            if a:
+                st.caption("Polygons that touch the study area are read at Run, clipped and given their "
+                           "dominant NMD vegetation type.")
+                ready = ee_ok
+                extra = {"asset": a, "key": f"asset:{a}"}
+                if not ee_ok:
+                    st.warning("Earth Engine is not connected.")
         else:
             st.markdown('<div class="infobox">Open-wetland patches from NMD2023 (codes 200, 211–228) inside the '
-                        'study area become the objects. Not an inventory; marked as derived.</div>',
-                        unsafe_allow_html=True)
+                        'study area become the objects: one object per connected patch of one vegetation type. '
+                        'Not an inventory; marked as derived.</div>', unsafe_allow_html=True)
             ready = True
+            extra = {"key": "nmd"}
         c1, c2 = st.columns(2)
         min_ha = c1.number_input("Min. size (ha)", 0.5, 500.0, 5.0, 0.5, key=f"{P}minha")
         max_n = int(c2.number_input("Max. objects", 10, 1000, 250, 10, key=f"{P}maxn"))
-        if area_kind == "Uploaded extent" and src != "Upload polygons":
-            st.warning("“Uploaded extent” needs an upload here.")
-            ready = False
         with header:
             step(2, "Mire objects", "ready" if ready else "wait")
-    return {"source": src, "ready": ready, "min_ha": min_ha, "max_n": max_n}
+    return {"source": src, "ready": ready, "min_ha": min_ha, "max_n": max_n, **extra}
 
 
 # ------------------------------------------------------------------ step 3

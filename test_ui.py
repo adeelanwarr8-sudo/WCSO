@@ -231,7 +231,7 @@ def test_run_with_ee_shows_live_objects_not_examples(monkeypatch):
     [b for b in at.button if b.label.startswith("▶")][0].click().run()
     assert not at.exception, at.exception
     assert len(at.tabs) == 0                                   # vegetation-type view: summary, not example tabs
-    assert any("Live · NMD2023 objects" in m.value for m in at.markdown)
+    assert any("Live · mire objects" in m.value for m in at.markdown)
     assert any("Area by NMD vegetation type" in m.value for m in at.markdown)
     assert any("Fastmattemyr, mager" in str(d.value.data if hasattr(d.value, "data") else d.value)
                for d in at.dataframe)
@@ -353,3 +353,95 @@ def test_all_five_flags_and_priorities():
     assert df.loc[5, "Flags"] == "Encroachment" and df.loc[5, "Evidence"] == "DW trees"
     assert df.loc[6, "Score"] == 0 and "radar suggests drying" in df.loc[6, "Evidence"]
     assert df.loc[7, "Priority"] == "None"
+
+
+# ------------------------------------------------------------------ phase 2: inputs
+def test_demo_site_is_a_real_area_and_sets_nmd_objects(monkeypatch):
+    _connected(monkeypatch)
+    import wcso_ee
+    monkeypatch.setattr(wcso_ee, "screen_objects", _fake_change)
+    at = _new()
+    at.segmented_control(key="wcso_area_kind").set_value("Demo site").run()
+    assert not at.exception, at.exception
+    assert at.segmented_control(key="wcso_obj_src").value == "Derive from NMD wetland"
+    assert any("Store Mosse (Jönköping): 161.2 km²" in m.value for m in at.markdown)
+    [b for b in at.button if b.label.startswith("▶")][0].click().run()
+    assert any("Live · mire objects" in m.value for m in at.markdown)
+    at.selectbox(key="wcso_demo").set_value("Komosse (Jönköping)").run()
+    assert any("Clipped to Jönköping" in m.value for m in at.markdown)       # Komosse straddles the border
+
+
+def test_natura_site_from_asset(monkeypatch):
+    _connected(monkeypatch)
+    import wcso_ee
+    monkeypatch.setattr(wcso_ee, "natura_layers", lambda: {"SCI": {"ok": True, "asset": "a", "name": "NAMN",
+                                                                     "code": "SITECODE"},
+                                                             "SPA": {"ok": False, "reason": "not uploaded"}})
+    monkeypatch.setattr(wcso_ee, "natura_sites", lambda county, g: [("Komosse · SE0310070 · SCI", "SCI", "SE0310070"),
+                                                                    ("Store Mosse · SE0310134 · SCI", "SCI",
+                                                                     "SE0310134")])
+    box = {"type": "Polygon", "coordinates": [[[13.90, 57.25], [14.00, 57.25], [14.00, 57.33], [13.90, 57.33],
+                                               [13.90, 57.25]]]}
+    monkeypatch.setattr(wcso_ee, "natura_geometry", lambda kind, code: box)
+    at = _new()
+    at.segmented_control(key="wcso_area_kind").set_value("Natura 2000 site").run()
+    assert not at.exception, at.exception
+    at.text_input(key="wcso_n2k_q").set_value("store").run()
+    assert at.selectbox(key="wcso_n2k").value.startswith("Store Mosse")
+    assert any("Natura 2000 SCI · SE0310134" in m.value and "Inside Jönköping" in m.value for m in at.markdown)
+    assert any("Not loaded: SPA" in c.value for c in at.caption)
+
+
+def test_natura_without_asset_explains_upload(monkeypatch):
+    _connected(monkeypatch)
+    import wcso_ee
+    monkeypatch.setattr(wcso_ee, "natura_layers", lambda: {"SCI": {"ok": False, "reason": "x"},
+                                                             "SPA": {"ok": False, "reason": "x"}})
+    at = _new()
+    at.segmented_control(key="wcso_area_kind").set_value("Natura 2000 site").run()
+    assert any("wcso_natura2000_sci" in w.value for w in at.warning)
+
+
+def test_read_vector_formats_and_crs(tmp_path):
+    import json, zipfile
+    import geopandas as gpd
+    from shapely.geometry import box
+    from wcso_io import read_vector, union_geometry
+    g = gpd.GeoDataFrame({"id": [1, 2]}, geometry=[box(13.90, 57.27, 13.95, 57.30), box(13.96, 57.28, 13.99, 57.31)],
+                         crs=4326)
+    g.to_crs(3006).to_file(tmp_path / "x.shp")
+    z = tmp_path / "x.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        for ext in ("shp", "shx", "dbf", "prj", "cpg"):
+            p = tmp_path / f"x.{ext}"
+            if p.exists():
+                zf.write(p, p.name)
+    g.to_file(tmp_path / "x.gpkg", driver="GPKG")
+    (tmp_path / "m.geojson").write_text(json.dumps(g.to_crs(3006).__geo_interface__))   # metres, no CRS
+    for name in ("x.zip", "x.gpkg", "m.geojson"):
+        r = read_vector.__wrapped__((tmp_path / name).read_bytes(), name, "EPSG:3006")
+        assert r.get("n") == 2, (name, r)
+        assert 13.89 < r["bounds"][0] < 13.91
+    u = union_geometry(r["geojson"])
+    assert u.geom_type == "MultiPolygon"
+    bad = read_vector.__wrapped__(json.dumps(g.__geo_interface__).replace("57.", "17.").encode(), "s.geojson")
+    assert "does not lie in Sweden" in bad["error"]
+
+
+def test_user_objects_are_clipped_filtered_and_typed(monkeypatch):
+    import json
+    import wcso_ee
+    from shapely.geometry import box, mapping
+    monkeypatch.setattr(wcso_ee, "_wetland_mix", lambda county, fc: {1: (213, 0.8), 2: (0, 0.0)})
+    area = mapping(box(13.90, 57.25, 14.00, 57.33))
+    feats = {"type": "FeatureCollection", "features": [
+        {"type": "Feature", "properties": {"ID": "A1"}, "geometry": mapping(box(13.95, 57.28, 14.05, 57.30))},   # half out
+        {"type": "Feature", "properties": {"ID": "B2"}, "geometry": mapping(box(13.91, 57.26, 13.92, 57.265))},
+        {"type": "Feature", "properties": {"ID": "C3"}, "geometry": mapping(box(13.92, 57.30, 13.9205, 57.3003))},  # tiny
+        {"type": "Feature", "properties": {"ID": "D4"}, "geometry": mapping(box(14.2, 57.4, 14.3, 57.5))}]}       # outside
+    r = wcso_ee.objects_from_features.__wrapped__("Jönköping", json.dumps(area), json.dumps(feats), 5.0, 250, "Upload")
+    props = [f["properties"] for f in r["geojson"]["features"]]
+    assert r["n_found"] == 2 and [p["source_id"] for p in props] == ["A1", "B2"]
+    assert props[0]["type"] == "Fastmattemyr, mager" and props[0]["wetland_share"] == 80
+    assert props[1]["code"] == 0 and props[1]["type"] == "Ej öppen våtmark i NMD"
+    assert 600 < props[0]["area_ha"] < 700                     # clipped to the study area (half of ~1340 ha)

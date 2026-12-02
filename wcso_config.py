@@ -33,16 +33,22 @@ PILOTS = {
                    "domain_km2": 52986, "open_wetland_ha": 725148, "center": (66.6, 21.3), "zoom": 6},
 }
 
+# One-click demo study areas (bounding boxes, WGS84): west, south, east, north
 DEMO_SITES = {
-    "Store Mosse (Jönköping)": {"pilot": "Jönköping", "center": (57.29, 13.95), "zoom": 12},
-    "Komosse (Jönköping)": {"pilot": "Jönköping", "center": (57.66, 13.72), "zoom": 12},
+    "Store Mosse (Jönköping)": {"pilot": "Jönköping", "center": (57.29, 13.95), "zoom": 12,
+                                "bbox": (13.85, 57.23, 14.05, 57.35),
+                                "note": "One of the largest raised-bog complexes in southern Sweden; national park."},
+    "Komosse (Jönköping)": {"pilot": "Jönköping", "center": (57.66, 13.72), "zoom": 12,
+                            "bbox": (13.66, 57.60, 13.84, 57.72),
+                            "note": "Large raised bog on the county border with Västra Götaland, so the box is "
+                                    "clipped to its Jönköping part."},
 }
 
-# Example names only, until the Natura 2000 layer is connected
-NATURA_EXAMPLES = {
-    "Jönköping": ["Store Mosse", "Komosse"],
-    "Dalarna": ["Example site A (Dalarna)", "Example site B (Dalarna)"],
-    "Norrbotten": ["Example site A (Norrbotten)", "Example site B (Norrbotten)"],
+# Natura 2000 sites from Naturvårdsverket, uploaded to Earth Engine as table assets (one per directive).
+# The name and code fields are detected automatically (NAMN / NAME / SITENAME, SITECODE / KOD …).
+NATURA_ASSETS = {
+    "SCI": "projects/ee-adeelanwarr8/assets/wcso_natura2000_sci",   # Habitats Directive
+    "SPA": "projects/ee-adeelanwarr8/assets/wcso_natura2000_spa",   # Birds Directive
 }
 
 MONTHS = {5: "May", 6: "Jun", 7: "Jul", 8: "Aug", 9: "Sep"}
@@ -101,7 +107,8 @@ NMD_WETLAND_ASSETS = {           # NMD2023 v2.1 open-wetland pixels per pilot co
 NMD_CRS = "EPSG:3006"
 NMD_SCALE = 10
 # Open-wetland codes in NMD2023 v2.1: 200 no vegetation type; 211–218 on mire; 221–228 not on mire
-NMD_WETLAND_NAMES = {200: ("Öppen våtmark, ingen vegetationstyp", "Open wetland, no vegetation type")}
+NMD_WETLAND_NAMES = {0: ("Ej öppen våtmark i NMD", "Not NMD open wetland"),
+                     200: ("Öppen våtmark, ingen vegetationstyp", "Open wetland, no vegetation type")}
 for _c, (_sv, _en) in VEG_CLASSES.items():
     NMD_WETLAND_NAMES[_c] = (_sv, _en)
     NMD_WETLAND_NAMES[_c + 10] = (_sv + " (ej på myr)", _en + " type, not on mire")
@@ -109,6 +116,7 @@ for _c, (_sv, _en) in VEG_CLASSES.items():
 # Map colours per NMD open-wetland type (chosen to stand out on aerial imagery and stay apart from each other).
 # 22x "not on mire" codes use the colour of their 21x type with a dashed outline.
 NMD_TYPE_COLORS = {
+    0: "#8f8f8f",     # user object with no NMD open wetland inside
     200: "#e9e9e9",   # open wetland, no vegetation type
     211: "#c98b2b",   # Buskmyr
     212: "#b25fd0",   # Ristuvemyr

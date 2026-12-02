@@ -116,6 +116,9 @@ def objects_layer(objects: dict | None, show_results: bool, colour_by: str) -> f
                     "fillOpacity": 0.65 if by_priority else (0.3 if off_mire else 0.6)}
 
         fields, aliases = ["object", "area_ha", "type", "code"], ["Object", "Area (ha)", "NMD type", "NMD code"]
+        if "wetland_share" in objects["features"][0]["properties"]:
+            fields += ["source_id", "wetland_share"]
+            aliases += ["Your id", "NMD wetland %"]
         if "priority" in objects["features"][0]["properties"]:
             fields += ["priority", "flags", "evidence"]
             aliases += ["Priority", "Flags", "Evidence"]

@@ -86,6 +86,18 @@ Live so far:
   trend and the 2019–20 → 2025–26 change to agree, and a priority (score ≥ 4 High, 2–3 Medium, 1 Low).
   Thresholds (step 4) are applied in the app, so changing them needs no new Earth Engine run.
 
+## Study areas and objects (phase 2)
+
+Study area (step 1): draw on the map, a **Natura 2000 site** (Naturvårdsverket SCI/SPA layers uploaded to Earth
+Engine as `wcso_natura2000_sci` and `wcso_natura2000_spa`; name and code fields are detected), a bounding box, an
+**uploaded extent** (GeoJSON, GeoPackage or zipped shapefile; SWEREF 99 TM or WGS84; all polygons merged), or a
+**demo site** (Store Mosse, Komosse) that also sets NMD objects so one press of Run gives a live result. Every
+area is clipped to the pilot county and must be 1–500 km².
+
+Objects (step 2): derived from NMD2023, **uploaded polygons**, or an **Earth Engine table asset** such as VMI. Your
+own polygons are clipped to the study area, filtered by size, and given their dominant NMD vegetation type and
+NMD wetland share from Earth Engine; the change analysis is the same for all three.
+
 ## Files (flat layout)
 
 ```
@@ -94,6 +106,7 @@ wcso_config.py            pilot counties, season zones, thresholds, colours, veg
 wcso_panels.py            steps 1–5 (study area, mire objects, periods and season, thresholds, run)
 wcso_map_view.py          Folium map, drawing tools, drawn and clipped study area
 wcso_aoi.py               study-area check: inside / clipped / outside the pilot counties
+wcso_io.py                reading uploaded GeoJSON, GeoPackage and zipped shapefiles
 wcso_ee.py                Earth Engine sign-in from secrets, asset check, NMD wetland count, mire objects,
                           yearly Sentinel-2, Dynamic World, Sentinel-1 and edge forest-loss values per object
 wcso_change.py            Sen's slope, start-vs-end change, the five flags and priority per object

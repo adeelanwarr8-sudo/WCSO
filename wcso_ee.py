@@ -20,7 +20,7 @@ import time
 
 import streamlit as st
 
-from wcso_config import EE_PROJECT, NMD_CRS, NMD_SCALE, NMD_WETLAND_ASSETS, NMD_WETLAND_NAMES
+from wcso_config import EE_PROJECT, NATURA_ASSETS, NMD_CRS, NMD_SCALE, NMD_WETLAND_ASSETS, NMD_WETLAND_NAMES
 
 TABLE_KEYS = ("gcp_service_account", "earthengine", "ee", "ee_service_account", "service_account",
               "google_service_account", "gee", "GEE")
@@ -374,3 +374,148 @@ def screen_objects(objects_geojson: str, months: tuple, years: tuple, ring_m: in
             edge[obj] = out["edge"][obj].get("edge_loss")
     return {"series": series, "edge": edge, "seconds": {**secs, "total": time.time() - t0}, "errors": errors,
             "ring_m": int(ring_m), "s1": bool(use_s1) and "s1" in out}
+
+
+
+# ------------------------------------------------------------------ Natura 2000 (Naturvårdsverket assets)
+NAME_FIELDS = ("NAMN", "Namn", "namn", "NAME", "Name", "name", "SITENAME", "SITE_NAME", "OMRADESNAMN", "OBJEKTNAMN")
+CODE_FIELDS = ("SITECODE", "SITE_CODE", "Sitecode", "sitecode", "KOD", "Kod", "NATURA2000", "N2000KOD", "NVRID",
+               "OMRADESKOD", "ID")
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False)
+def natura_layers() -> dict:
+    """{"SCI": {"ok": True, "name": field, "code": field} | {"ok": False, "reason": ..}, "SPA": ...}."""
+    import ee
+    out = {}
+    for kind, aid in NATURA_ASSETS.items():
+        try:
+            fc = ee.FeatureCollection(aid)
+            props = fc.first().propertyNames().getInfo()
+            name = next((f for f in NAME_FIELDS if f in props), None)
+            code = next((f for f in CODE_FIELDS if f in props), None)
+            if not name:
+                out[kind] = {"ok": False, "reason": f"no name field found (fields: {', '.join(props[:12])})"}
+                continue
+            out[kind] = {"ok": True, "asset": aid, "name": name, "code": code or name}
+        except Exception as exc:
+            out[kind] = {"ok": False, "reason": f"{type(exc).__name__}: {exc}"[:160]}
+    return out
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=20)
+def natura_sites(county: str, county_geojson: str) -> list:
+    """[(label, kind, code)] of Natura 2000 sites that touch the pilot county, sorted by name."""
+    import ee
+    geom = ee.Geometry(json.loads(county_geojson), "EPSG:4326", False)
+    sites = []
+    for kind, lay in natura_layers().items():
+        if not lay.get("ok"):
+            continue
+        fc = ee.FeatureCollection(lay["asset"]).filterBounds(geom)
+        rows = fc.reduceColumns(ee.Reducer.toList(2), [lay["code"], lay["name"]]).get("list").getInfo() or []
+        for code, name in rows:
+            sites.append((f"{name} · {code} · {kind}", kind, str(code)))
+    seen, out = set(), []
+    for s_ in sorted(sites, key=lambda t: t[0].lower()):
+        if s_[0] not in seen:
+            seen.add(s_[0])
+            out.append(s_)
+    return out
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=50)
+def natura_geometry(kind: str, code: str) -> dict:
+    """GeoJSON geometry (WGS84) of one Natura 2000 site, simplified to 20 m."""
+    import ee
+    lay = natura_layers()[kind]
+    fc = ee.FeatureCollection(lay["asset"])
+    flt = [ee.Filter.eq(lay["code"], code)]
+    if code.isdigit():
+        flt.append(ee.Filter.eq(lay["code"], int(code)))     # numeric code fields
+    sel = fc.filter(ee.Filter.Or(*flt) if len(flt) > 1 else flt[0])
+    return sel.geometry(10).simplify(20).transform("EPSG:4326", 1).getInfo()
+
+
+# ------------------------------------------------------------------ objects supplied by the user
+def _wetland_mix(county: str, fc_in: dict) -> dict:
+    """{object: (dominant NMD open-wetland code or 0, share of the object that is NMD open wetland)}."""
+    import ee
+    objs = _objects_fc(fc_in)
+    code = ee.Image(NMD_WETLAND_ASSETS[county]).select(0).toInt().rename("code")
+    wet = code.gte(200).And(code.lte(228))
+    # Two single-band reductions: the property is then simply "mode" and "mean"
+    modes = _rows(code.updateMask(wet).reduceRegions(collection=objs, reducer=ee.Reducer.mode(), scale=STATS_SCALE,
+                                                     crs=NMD_CRS, tileScale=2))
+    shares = _rows(wet.unmask(0).reduceRegions(collection=objs, reducer=ee.Reducer.mean(), scale=STATS_SCALE,
+                                               crs=NMD_CRS, tileScale=2))
+    rows = {k: {"code": modes.get(k, {}).get("mode"), "wet": shares.get(k, {}).get("mean")} for k in modes}
+    out = {}
+    for k, p in rows.items():
+        c = p.get("code")
+        out[k] = (int(c) if c is not None else 0, float(p.get("wet") or 0))
+    return out
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=50)
+def objects_from_features(county: str, area_geojson: str, features_geojson: str, min_ha: float, max_n: int,
+                          source: str) -> dict:
+    """User objects (uploaded polygons or an Earth Engine asset already read): clipped to the study area,
+    filtered by size, largest first, and given their dominant NMD vegetation type from Earth Engine.
+    Same result shape as derive_objects."""
+    from pyproj import Geod
+    from shapely.geometry import mapping, shape
+    from shapely.validation import make_valid
+    t0 = time.time()
+    try:
+        area = make_valid(shape(json.loads(area_geojson)))
+        geod = Geod(ellps="WGS84")
+        kept = []
+        for f in json.loads(features_geojson)["features"]:
+            g = make_valid(shape(f["geometry"]))
+            if not g.intersects(area):
+                continue
+            g = g.intersection(area)
+            if g.is_empty or g.geom_type not in ("Polygon", "MultiPolygon", "GeometryCollection"):
+                continue
+            ha = abs(geod.geometry_area_perimeter(g)[0]) / 1e4
+            if ha >= float(min_ha):
+                kept.append((ha, g, f.get("properties") or {}))
+        n_found = len(kept)
+        kept = sorted(kept, key=lambda t: -t[0])[: int(max_n)]
+        feats = [{"type": "Feature", "geometry": mapping(g),
+                  "properties": {"object": i, "area_ha": round(ha, 1), "source_id": _first_id(props)}}
+                 for i, (ha, g, props) in enumerate(kept, start=1)]
+        fc = {"type": "FeatureCollection", "features": feats}
+        mix = _wetland_mix(county, fc) if feats else {}
+        for f in feats:
+            c, w = mix.get(f["properties"]["object"], (0, 0.0))
+            f["properties"].update(code=c, type=NMD_WETLAND_NAMES.get(c, (str(c), ""))[0],
+                                   wetland_share=round(100 * w), on_mire=bool(c and c < 220))
+        return {"geojson": fc, "n_found": n_found, "seconds": time.time() - t0, "source": source}
+    except Exception as exc:
+        return {"error": f"{type(exc).__name__}: {exc}"[:400], "seconds": time.time() - t0}
+
+
+def _first_id(props: dict) -> str:
+    for k in ("id", "ID", "Id", "OBJECTID", "objectid", "NAMN", "name", "NAME", "OBJEKTID", "VMI_ID", "fid"):
+        if props.get(k) not in (None, "", "None", "nan"):
+            return str(props[k])
+    return ""
+
+
+@st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=50)
+def asset_features(asset_id: str, area_geojson: str) -> dict:
+    """Polygons of a user's Earth Engine table asset that touch the study area, as WGS84 GeoJSON."""
+    import ee
+    try:
+        geom = ee.Geometry(json.loads(area_geojson), "EPSG:4326", False)
+        fc = ee.FeatureCollection(asset_id).filterBounds(geom)
+        n = fc.size().getInfo()
+        if n > 5000:
+            return {"error": f"{n:,} polygons of the asset touch the study area; the limit is 5,000. "
+                             "Use a smaller study area."}
+        fc = fc.map(lambda f: ee.Feature(f.geometry(5).transform("EPSG:4326", 1), f.toDictionary()))
+        return {"geojson": fc.getInfo(), "n": n}
+    except Exception as exc:
+        return {"error": f"{type(exc).__name__}: {exc}"[:300]}

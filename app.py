@@ -51,7 +51,7 @@ left, right = st.columns([1, 2.3], gap="large")
 
 with left:
     area = panels.study_area_panel(drawings, ee_ok=EE["ok"])
-    objects = panels.objects_panel(area["kind"], area.get("nmd"))
+    objects = panels.objects_panel(area["kind"], area.get("nmd"), ee_ok=EE["ok"])
     periods = panels.periods_panel(area["lat"])
     thresholds = panels.thresholds_panel()
     ready = area["ready"] and objects["ready"] and periods["ready"]
@@ -64,7 +64,7 @@ if reset:
 
 
 def run_settings(o: dict, p: dict) -> tuple:
-    return (o["min_ha"], o["max_n"], tuple(p["months"]), int(p["edge_m"]), bool(p["s1"]))
+    return (o.get("key"), o["min_ha"], o["max_n"], tuple(p["months"]), int(p["edge_m"]), bool(p["s1"]))
 
 
 def geom_key(a: dict) -> str | None:
@@ -72,9 +72,29 @@ def geom_key(a: dict) -> str | None:
     return json.dumps(g["geometry"], sort_keys=True) if g else None
 
 
-# Live objects need Earth Engine, NMD-derived objects and a checked study area (drawn or box)
-live_possible = (EE["ok"] and objects["source"] == "Derive from NMD wetland" and geom_key(area) is not None
+# Live results need Earth Engine, a checked study area (any area type with a geometry) and a ready object source
+live_possible = (EE["ok"] and objects["ready"] and geom_key(area) is not None
                  and area.get("county_check", {}).get("status") in ("inside", "clipped"))
+
+
+def find_objects(area: dict, objects: dict) -> dict:
+    """Mire objects for the run, from the chosen source (same result shape for all three)."""
+    county, gk = area["pilot"], geom_key(area)
+    if objects["source"] == "Derive from NMD wetland":
+        with st.spinner("Finding mire objects in NMD2023 (Earth Engine)…"):
+            return wcso_ee.derive_objects(county, gk, float(objects["min_ha"]), int(objects["max_n"]))
+    if objects["source"] == "Earth Engine asset":
+        with st.spinner(f"Reading {objects['asset']} (Earth Engine)…"):
+            got = wcso_ee.asset_features(objects["asset"], gk)
+        if "error" in got:
+            return {"error": f"Could not read the asset: {got['error']}"}
+        feats = got["geojson"]
+    else:
+        feats = objects["features"]
+    with st.spinner("Clipping your polygons to the study area and adding NMD vegetation types…"):
+        return wcso_ee.objects_from_features(county, gk, json.dumps(feats, sort_keys=True),
+                                             float(objects["min_ha"]), int(objects["max_n"]), objects["source"])
+
 
 if run:
     st.session_state[f"{P}has_results"] = True
@@ -82,9 +102,7 @@ if run:
     st.session_state[f"{P}run_periods"] = periods
     st.session_state[f"{P}run_objects"] = objects
     if live_possible:
-        with st.spinner("Finding mire objects in NMD2023 (Earth Engine)…"):
-            real = wcso_ee.derive_objects(area["pilot"], geom_key(area), float(objects["min_ha"]),
-                                          int(objects["max_n"]))
+        real = find_objects(area, objects)
         if real.get("geojson", {}).get("features"):
             n = len(real["geojson"]["features"])
             with st.spinner(f"Sentinel-2, Dynamic World, Sentinel-1 and forest loss 2019–2026 for {n} objects "
@@ -132,7 +150,7 @@ with right:
                               st.session_state.get(f"{P}run_objects", objects),
                               st.session_state.get(f"{P}run_periods", periods), real, live_df)
         if not real["geojson"]["features"]:
-            st.warning("No NMD2023 open-wetland patch in this area reaches the minimum size. "
+            st.warning("No mire object in this area reaches the minimum size. "
                        "Lower the minimum size in step 2 or choose another area.")
         elif "error" in (real.get("change") or {}):
             st.error(f"The change analysis failed: {real['change']['error']}")
