@@ -170,23 +170,29 @@ def study_area_panel(drawings: list | None, ee_ok: bool = False) -> dict:
                     st.warning("No Natura 2000 layer could be read. Expected Earth Engine assets: "
                                + ", ".join(f"`{a_.split('/')[-1]}`" for a_ in layers) + ".")
                 else:
-                    with st.spinner(f"Listing Natura 2000 sites in {pilot}…"):
-                        sites = natura_sites(pilot, county_geojson_wgs(pilot))
+                    with st.spinner(f"Listing Natura 2000 sites in {pilot} and measuring their open wetland "
+                                    "(first time per county: up to a minute)…"):
+                        all_sites = natura_sites(pilot, county_geojson_wgs(pilot))
+                    min_share = st.slider("Only sites with at least this much NMD open wetland", 0, 80, 10, 5,
+                                          format="%d%%", key=f"{P}n2k_wet") / 100
+                    sites = [t for t in all_sites if t[5] >= min_share]
                     q = st.text_input("Filter site names", key=f"{P}n2k_q", placeholder="e.g. mosse")
                     shown = [t for t in sites if q.lower() in t[0].lower()] if q else sites
                     if not shown:
-                        st.caption(f"No site matches “{q}” among {len(sites)} sites in {pilot}.")
+                        st.caption(f"No wetland site matches “{q}”: {len(sites)} of {len(all_sites)} sites in "
+                                   f"{pilot} have at least {min_share:.0%} open wetland.")
                     else:
                         labels = [t[0] for t in shown]
-                        pick = st.selectbox(f"Site in {pilot} ({len(shown)} of {len(sites)})", labels,
-                                            key=f"{P}n2k")
-                        _, kind_, code, asset_ = shown[labels.index(pick)]
+                        pick = st.selectbox(f"Wetland site in {pilot} ({len(shown)} of {len(all_sites)} sites)",
+                                            labels, key=f"{P}n2k")
+                        _, kind_, code, asset_, wet_ha, share = shown[labels.index(pick)]
                         with st.spinner("Reading the site boundary…"):
                             geom = natura_geometry(asset_, code)
                         from shapely.geometry import shape
                         res = check_geometry(shape(geom))
                         show_area(out, res, f"{pick.split(' · ')[0]}: {res['drawn_km2']:,.1f} km²", ee_ok,
-                                  [f"Natura 2000 {kind_}" + (f" · {code}" if code.upper().startswith("SE") else "")])
+                                  [f"Natura 2000 {kind_}" + (f" · {code}" if code.upper().startswith("SE") else "")
+                                   + f" · {wet_ha:,.0f} ha open wetland ({share:.0%} of the site)"])
                         out["label"] = f"Natura 2000: {pick.split(' · ')[0]}"
                         out["site_geojson"] = {"type": "Feature", "properties": {}, "geometry": geom}
                     missing = [k for k, v in layers.items() if not v.get("ok")]

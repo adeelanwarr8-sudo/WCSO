@@ -44,12 +44,13 @@ DEMO_SITES = {
                                     "clipped to its Jönköping part."},
 }
 
-# Natura 2000 sites from Naturvårdsverket (INSPIRE export), uploaded to Earth Engine as table assets, one per
-# directive and pilot county. Name and code fields are detected (text / NAMN …, localId / KOD / SITECODE …).
+# Natura 2000 wetland sites (Naturvårdsverket INSPIRE export) for the pilot counties: one asset per directive, made
+# by WCSO_natura_wetland_sites.py (sites with ≥ 10 % NMD2023 open wetland; fields NAMN, KOD, DIREKTIV, LAN, WET_HA,
+# WET_PCT). Other layouts still work: name and code fields are detected and wetland is then measured at run time.
 _A = "projects/ee-adeelanwarr8/assets/"
 NATURA_ASSETS = {
-    "SCI": [_A + "SCI_JONKOPING", _A + "SCI_DALARNAS", _A + "SCI_NORRBOTTENS"],   # Habitats Directive
-    "SPA": [_A + "SPA_JONKOPING", _A + "SPA_DALARNAS", _A + "SPA_NORRBOTTENS"],   # Birds Directive
+    "SCI": [_A + "wcso_natura2000_sci"],   # Habitats Directive
+    "SPA": [_A + "wcso_natura2000_spa"],   # Birds Directive
 }
 
 MONTHS = {5: "May", 6: "Jun", 7: "Jul", 8: "Aug", 9: "Sep"}
