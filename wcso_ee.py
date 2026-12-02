@@ -378,62 +378,68 @@ def screen_objects(objects_geojson: str, months: tuple, years: tuple, ring_m: in
 
 
 # ------------------------------------------------------------------ Natura 2000 (Naturvårdsverket assets)
-NAME_FIELDS = ("NAMN", "Namn", "namn", "NAME", "Name", "name", "SITENAME", "SITE_NAME", "OMRADESNAMN", "OBJEKTNAMN")
-CODE_FIELDS = ("SITECODE", "SITE_CODE", "Sitecode", "sitecode", "KOD", "Kod", "NATURA2000", "N2000KOD", "NVRID",
-               "OMRADESKOD", "ID")
+NAME_FIELDS = ("NAMN", "Namn", "namn", "text", "NAME", "Name", "name", "SITENAME", "SITE_NAME", "OMRADESNAMN",
+               "OBJEKTNAMN")
+CODE_FIELDS = ("SITECODE", "SITE_CODE", "Sitecode", "sitecode", "KOD", "Kod", "localId", "NATURA2000", "N2000KOD",
+               "NVRID", "OMRADESKOD", "ID")
 
 
 @st.cache_data(ttl=6 * 3600, show_spinner=False)
 def natura_layers() -> dict:
-    """{"SCI": {"ok": True, "name": field, "code": field} | {"ok": False, "reason": ..}, "SPA": ...}."""
+    """{asset id: {"ok": True, "kind": SCI|SPA, "name": field, "code": field} | {"ok": False, "kind", "reason"}}."""
     import ee
     out = {}
-    for kind, aid in NATURA_ASSETS.items():
-        try:
-            fc = ee.FeatureCollection(aid)
-            props = fc.first().propertyNames().getInfo()
-            name = next((f for f in NAME_FIELDS if f in props), None)
-            code = next((f for f in CODE_FIELDS if f in props), None)
-            if not name:
-                out[kind] = {"ok": False, "reason": f"no name field found (fields: {', '.join(props[:12])})"}
-                continue
-            out[kind] = {"ok": True, "asset": aid, "name": name, "code": code or name}
-        except Exception as exc:
-            out[kind] = {"ok": False, "reason": f"{type(exc).__name__}: {exc}"[:160]}
+    for kind, assets in NATURA_ASSETS.items():
+        for aid in ([assets] if isinstance(assets, str) else assets):
+            try:
+                props = ee.FeatureCollection(aid).first().propertyNames().getInfo()
+                name = next((f for f in NAME_FIELDS if f in props), None)
+                code = next((f for f in CODE_FIELDS if f in props), None)
+                if not name:
+                    out[aid] = {"ok": False, "kind": kind,
+                                "reason": f"no name field (fields: {', '.join(props[:12])})"}
+                else:
+                    out[aid] = {"ok": True, "kind": kind, "name": name, "code": code or name}
+            except Exception as exc:
+                out[aid] = {"ok": False, "kind": kind, "reason": f"{type(exc).__name__}: {exc}"[:160]}
     return out
 
 
 @st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=20)
 def natura_sites(county: str, county_geojson: str) -> list:
-    """[(label, kind, code)] of Natura 2000 sites that touch the pilot county, sorted by name."""
+    """[(label, kind, code, asset)] of Natura 2000 sites that touch the pilot county, sorted by name."""
     import ee
     geom = ee.Geometry(json.loads(county_geojson), "EPSG:4326", False)
-    sites = []
-    for kind, lay in natura_layers().items():
+    found = {}                      # (kind, code) -> (name, asset)
+    for aid, lay in natura_layers().items():
         if not lay.get("ok"):
             continue
-        fc = ee.FeatureCollection(lay["asset"]).filterBounds(geom)
+        fc = ee.FeatureCollection(aid).filterBounds(geom)
         rows = fc.reduceColumns(ee.Reducer.toList(2), [lay["code"], lay["name"]]).get("list").getInfo() or []
-        for code, name in rows:
-            sites.append((f"{name} · {code} · {kind}", kind, str(code)))
-    seen, out = set(), []
-    for s_ in sorted(sites, key=lambda t: t[0].lower()):
-        if s_[0] not in seen:
-            seen.add(s_[0])
-            out.append(s_)
-    return out
+        for code, name in rows:     # a large site may be stored as several features (tiles): listed once
+            found.setdefault((lay["kind"], str(code)), (str(name), aid))
+    sites = []
+    for (kind, code), (name, aid) in found.items():
+        same = sum(1 for (k, _), (n, _) in found.items() if k == kind and n == name)
+        if code.upper().startswith("SE"):
+            label = f"{name} · {code} · {kind}"
+        elif same > 1:
+            label = f"{name} · {kind} · {code[:8]}"
+        else:
+            label = f"{name} · {kind}"
+        sites.append((label, kind, code, aid))
+    return sorted(sites, key=lambda t: t[0].lower())
 
 
 @st.cache_data(ttl=6 * 3600, show_spinner=False, max_entries=50)
-def natura_geometry(kind: str, code: str) -> dict:
-    """GeoJSON geometry (WGS84) of one Natura 2000 site, simplified to 20 m."""
+def natura_geometry(asset: str, code: str) -> dict:
+    """GeoJSON geometry (WGS84) of one Natura 2000 site (all its features joined), simplified to 20 m."""
     import ee
-    lay = natura_layers()[kind]
-    fc = ee.FeatureCollection(lay["asset"])
+    lay = natura_layers()[asset]
     flt = [ee.Filter.eq(lay["code"], code)]
     if code.isdigit():
         flt.append(ee.Filter.eq(lay["code"], int(code)))     # numeric code fields
-    sel = fc.filter(ee.Filter.Or(*flt) if len(flt) > 1 else flt[0])
+    sel = ee.FeatureCollection(asset).filter(ee.Filter.Or(*flt) if len(flt) > 1 else flt[0])
     return sel.geometry(10).simplify(20).transform("EPSG:4326", 1).getInfo()
 
 

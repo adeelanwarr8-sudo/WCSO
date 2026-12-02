@@ -89,7 +89,8 @@ Live so far:
 ## Study areas and objects (phase 2)
 
 Study area (step 1): draw on the map, a **Natura 2000 site** (Naturvårdsverket SCI/SPA layers uploaded to Earth
-Engine as `wcso_natura2000_sci` and `wcso_natura2000_spa`; name and code fields are detected), a bounding box, an
+Engine as one asset per directive and county, e.g. `SCI_JONKOPING`, `SPA_DALARNAS`; name and code fields are
+detected; a site stored as several features is joined), a bounding box, an
 **uploaded extent** (GeoJSON, GeoPackage or zipped shapefile; SWEREF 99 TM or WGS84; all polygons merged), or a
 **demo site** (Store Mosse, Komosse) that also sets NMD objects so one press of Run gives a live result. Every
 area is clipped to the pilot county and must be 1–500 km².

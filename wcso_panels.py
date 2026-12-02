@@ -167,9 +167,8 @@ def study_area_panel(drawings: list | None, ee_ok: bool = False) -> dict:
                 from wcso_ee import natura_geometry, natura_layers, natura_sites
                 layers = natura_layers()
                 if not any(v.get("ok") for v in layers.values()):
-                    st.warning("The Natura 2000 layer is not uploaded yet. Upload Naturvårdsverket's SCI and SPA "
-                               "shapefiles to Earth Engine as " + " and ".join(f"`{a_}`" for a_ in NATURA_ASSETS.values())
-                               + ".")
+                    st.warning("No Natura 2000 layer could be read. Expected Earth Engine assets: "
+                               + ", ".join(f"`{a_.split('/')[-1]}`" for a_ in layers) + ".")
                 else:
                     with st.spinner(f"Listing Natura 2000 sites in {pilot}…"):
                         sites = natura_sites(pilot, county_geojson_wgs(pilot))
@@ -181,18 +180,19 @@ def study_area_panel(drawings: list | None, ee_ok: bool = False) -> dict:
                         labels = [t[0] for t in shown]
                         pick = st.selectbox(f"Site in {pilot} ({len(shown)} of {len(sites)})", labels,
                                             key=f"{P}n2k")
-                        _, kind_, code = shown[labels.index(pick)]
+                        _, kind_, code, asset_ = shown[labels.index(pick)]
                         with st.spinner("Reading the site boundary…"):
-                            geom = natura_geometry(kind_, code)
+                            geom = natura_geometry(asset_, code)
                         from shapely.geometry import shape
                         res = check_geometry(shape(geom))
                         show_area(out, res, f"{pick.split(' · ')[0]}: {res['drawn_km2']:,.1f} km²", ee_ok,
-                                  [f"Natura 2000 {kind_} · {code}"])
+                                  [f"Natura 2000 {kind_}" + (f" · {code}" if code.upper().startswith("SE") else "")])
                         out["label"] = f"Natura 2000: {pick.split(' · ')[0]}"
                         out["site_geojson"] = {"type": "Feature", "properties": {}, "geometry": geom}
                     missing = [k for k, v in layers.items() if not v.get("ok")]
                     if missing:
-                        st.caption("Not loaded: " + ", ".join(f"{k} ({layers[k]['reason']})" for k in missing))
+                        st.caption("Not loaded: " + "; ".join(f"{k.split('/')[-1]} ({layers[k]['reason']})"
+                                                               for k in missing))
         elif kind == "Bounding box":
             c1, c2 = st.columns(2)
             w = c1.number_input("West (lon)", value=13.85, format="%.4f", key=f"{P}w", on_change=sync_pilot_from_bbox)

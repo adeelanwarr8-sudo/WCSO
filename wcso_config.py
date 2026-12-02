@@ -44,11 +44,12 @@ DEMO_SITES = {
                                     "clipped to its Jönköping part."},
 }
 
-# Natura 2000 sites from Naturvårdsverket, uploaded to Earth Engine as table assets (one per directive).
-# The name and code fields are detected automatically (NAMN / NAME / SITENAME, SITECODE / KOD …).
+# Natura 2000 sites from Naturvårdsverket (INSPIRE export), uploaded to Earth Engine as table assets, one per
+# directive and pilot county. Name and code fields are detected (text / NAMN …, localId / KOD / SITECODE …).
+_A = "projects/ee-adeelanwarr8/assets/"
 NATURA_ASSETS = {
-    "SCI": "projects/ee-adeelanwarr8/assets/wcso_natura2000_sci",   # Habitats Directive
-    "SPA": "projects/ee-adeelanwarr8/assets/wcso_natura2000_spa",   # Birds Directive
+    "SCI": [_A + "SCI_JONKOPING", _A + "SCI_DALARNAS", _A + "SCI_NORRBOTTENS"],   # Habitats Directive
+    "SPA": [_A + "SPA_JONKOPING", _A + "SPA_DALARNAS", _A + "SPA_NORRBOTTENS"],   # Birds Directive
 }
 
 MONTHS = {5: "May", 6: "Jun", 7: "Jul", 8: "Aug", 9: "Sep"}

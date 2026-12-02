@@ -374,32 +374,32 @@ def test_demo_site_is_a_real_area_and_sets_nmd_objects(monkeypatch):
 def test_natura_site_from_asset(monkeypatch):
     _connected(monkeypatch)
     import wcso_ee
-    monkeypatch.setattr(wcso_ee, "natura_layers", lambda: {"SCI": {"ok": True, "asset": "a", "name": "NAMN",
-                                                                     "code": "SITECODE"},
-                                                             "SPA": {"ok": False, "reason": "not uploaded"}})
-    monkeypatch.setattr(wcso_ee, "natura_sites", lambda county, g: [("Komosse · SE0310070 · SCI", "SCI", "SE0310070"),
-                                                                    ("Store Mosse · SE0310134 · SCI", "SCI",
-                                                                     "SE0310134")])
+    monkeypatch.setattr(wcso_ee, "natura_layers", lambda: {
+        "p/SCI_JONKOPING": {"ok": True, "kind": "SCI", "name": "text", "code": "localId"},
+        "p/SPA_NORRBOTTENS": {"ok": False, "kind": "SPA", "reason": "not uploaded"}})
+    monkeypatch.setattr(wcso_ee, "natura_sites", lambda county, g: [
+        ("Komosse · SE0310070 · SCI", "SCI", "SE0310070", "p/SCI_JONKOPING"),
+        ("Store Mosse · SE0310134 · SCI", "SCI", "SE0310134", "p/SCI_JONKOPING")])
     box = {"type": "Polygon", "coordinates": [[[13.90, 57.25], [14.00, 57.25], [14.00, 57.33], [13.90, 57.33],
                                                [13.90, 57.25]]]}
-    monkeypatch.setattr(wcso_ee, "natura_geometry", lambda kind, code: box)
+    monkeypatch.setattr(wcso_ee, "natura_geometry", lambda asset, code: box)
     at = _new()
     at.segmented_control(key="wcso_area_kind").set_value("Natura 2000 site").run()
     assert not at.exception, at.exception
     at.text_input(key="wcso_n2k_q").set_value("store").run()
     assert at.selectbox(key="wcso_n2k").value.startswith("Store Mosse")
     assert any("Natura 2000 SCI · SE0310134" in m.value and "Inside Jönköping" in m.value for m in at.markdown)
-    assert any("Not loaded: SPA" in c.value for c in at.caption)
+    assert any("Not loaded: SPA_NORRBOTTENS" in c.value for c in at.caption)
 
 
 def test_natura_without_asset_explains_upload(monkeypatch):
     _connected(monkeypatch)
     import wcso_ee
-    monkeypatch.setattr(wcso_ee, "natura_layers", lambda: {"SCI": {"ok": False, "reason": "x"},
-                                                             "SPA": {"ok": False, "reason": "x"}})
+    monkeypatch.setattr(wcso_ee, "natura_layers", lambda: {"p/SCI_JONKOPING": {"ok": False, "kind": "SCI", "reason": "x"},
+                                                             "p/SPA_JONKOPING": {"ok": False, "kind": "SPA", "reason": "x"}})
     at = _new()
     at.segmented_control(key="wcso_area_kind").set_value("Natura 2000 site").run()
-    assert any("wcso_natura2000_sci" in w.value for w in at.warning)
+    assert any("SCI_JONKOPING" in w.value for w in at.warning)
 
 
 def test_read_vector_formats_and_crs(tmp_path):
