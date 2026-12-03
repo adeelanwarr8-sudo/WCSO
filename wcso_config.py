@@ -23,7 +23,7 @@ PRIORITY_COLORS = {
 }
 PRIORITY_ORDER = ["High", "Medium", "Low", "None", "Check data"]
 
-# Pilot domains = county ∩ Brockmann open-wetland vegetation mapping (NMD2023 v2.1)
+# Pilot domains = county ∩ the NMD2023 v2.1 open-wetland vegetation mapping
 PILOTS = {
     "Jönköping": {"code": "06", "status": "Pilot", "zone": "south", "typed_pct": 90.3,
                   "domain_km2": 11099, "open_wetland_ha": 44264, "center": (57.52, 14.41), "zoom": 8},

@@ -44,7 +44,7 @@ or dry years, very small wetlands and gaps in the national map can affect a resu
 
 | Data | Producer | Licence |
 |---|---|---|
-| NMD2023 v2.1 (open-wetland vegetation types by Brockmann Geomatics) | Naturvårdsverket | CC0 |
+| NMD2023 v2.1, open-wetland vegetation types | Naturvårdsverket | CC0 |
 | Natura 2000 sites (SCI, SPA) | Naturvårdsverket | CC0 |
 | County boundaries, *Digitala gränser* | Statistics Sweden (SCB) | CC0 |
 | Sentinel-1 GRD, Sentinel-2 L2A | Copernicus (EU, ESA) | Free and open |

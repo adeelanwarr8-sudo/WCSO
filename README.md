@@ -6,8 +6,8 @@ runs live on Google Earth Engine; the interface is Streamlit, in English.
 
 **Live app:** https://wscodemo.streamlit.app/
 
-By default each object is a patch of one **NMD2023 open-wetland vegetation type**, the mapping Brockmann Geomatics
-made for Naturvårdsverket, so every result also reads per vegetation type. A flag is a reason to look, not a
+By default each object is a patch of one **NMD2023 open-wetland vegetation type** from Naturvårdsverket's national
+land-cover map, so every result also reads per vegetation type. A flag is a reason to look, not a
 condition class.
 
 ## Try it in one minute
@@ -31,14 +31,14 @@ condition class.
 Thresholds are editable in step 4 and re-rank the objects at once, without a new Earth Engine run. They are
 starting values until calibration. The full method is in the app's **Method** tab and in the technical document.
 
-**Pilot counties:** Jönköping and Dalarna, with Norrbotten as a north-zone preview (thresholds not calibrated for
-its aapa mires). Above the mountain boundary NMD2023 has no vegetation types, so there are no objects.
+**Pilot counties:** Jönköping, Dalarna and Norrbotten, one per season zone (south, central, north), all with the
+same thresholds. Above the mountain boundary NMD2023 has no vegetation types, so there are no objects.
 
 ## Data and licences
 
 | Data | Producer | Licence | Earth Engine ID / source |
 |---|---|---|---|
-| NMD2023 v2.1, open-wetland vegetation types | Naturvårdsverket (types mapped by Brockmann Geomatics) | CC0 | assets `wcso_nmd2023_wetland_<county>` |
+| NMD2023 v2.1, open-wetland vegetation types | Naturvårdsverket | CC0 | assets `wcso_nmd2023_wetland_<county>` |
 | Natura 2000 sites, SCI and SPA | Naturvårdsverket (INSPIRE download) | CC0 | assets `wcso_natura2000_sci`, `wcso_natura2000_spa` |
 | County boundaries, *Digitala gränser* | Statistics Sweden (SCB) | CC0 | `pilot_counties.geojson` in this repository |
 | Sentinel-2 L2A | Copernicus (EU, ESA) | Free and open | `COPERNICUS/S2_SR_HARMONIZED` |
@@ -106,7 +106,7 @@ The whole key file pasted as one JSON string is also accepted (see `wcso_ee.py`)
 ### Performance and reliability
 
 Four Earth Engine requests run side by side, so a run takes about 10–85 s (Koppången 18 s, Tervavuoma 44 s, a
-483 km² box with 146 objects 85 s). Complete results are cached, so a repeat run takes under a second; failed or
+483 km² box with 146 objects 85 s). Complete results are cached, so running the same area again takes under a second, for any visitor; failed or
 partial results are not cached, so pressing Run again retries. A single request stops after 4 minutes, and every
 error is shown in plain words with what to change.
 
@@ -114,6 +114,7 @@ error is shown in plain words with what to change.
 
 Flags are proxies for change, not condition classes. NMD sometimes maps raised bogs as open land, so VMI polygons
 are the backup there. The NMD2023 vegetation types have a published accuracy check only in one tile in south-east
-Sweden. Hansen loss is 30 m and runs to 2025. Thresholds are starting values until calibration.
+Sweden. Hansen loss is 30 m and runs to 2025. Thresholds are starting values until calibration, in all three
+counties; Norrbotten's wet aapa mires vary naturally from year to year.
 
 Author: Adeel Anwar · Quantum Geomatics, Stockholm
