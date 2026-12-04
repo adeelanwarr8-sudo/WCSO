@@ -297,9 +297,9 @@ iframe[title="streamlit_folium.st_folium"] {
 [data-testid="stNumberInputStepUp"]:active { background-color: var(--wcso-green-hover) !important; }
 
 /* NMD type legend beside the map */
-.legend .lg-row { display: flex; gap: 6px; align-items: flex-start; margin: 5px 0; font-size: 0.8rem; line-height: 1.15; }
-.legend .lg-row .sw { flex: 0 0 12px; width: 12px; height: 12px; margin-top: 2px; border-radius: 2px; box-sizing: border-box; outline: 1px solid rgba(0,0,0,.15); }
-.legend .lg-ha { color: var(--wcso-muted); font-size: 0.72rem; }
+.legend .lg-row { display: flex; gap: 12px; align-items: flex-start; margin: 10px 0; font-size: 1.1rem; line-height: 1.25; }
+.legend .lg-row .sw { flex: 0 0 24px; width: 24px; height: 24px; margin-top: 0; border-radius: 5px; box-sizing: border-box; outline: 1px solid rgba(0,0,0,.15); }
+.legend .lg-ha { color: var(--wcso-muted); font-size: 0.95rem; }
 
 /* ---------- Choice buttons (Dec 2026): equal, side by side, one style everywhere ---------- */
 /* Segmented controls (study area, wetland source): a two-column grid of equal buttons */

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 
 import folium
+from branca.element import MacroElement, Template
 from folium.plugins import Draw
 from pyproj import Geod
 from shapely.geometry import shape
@@ -42,6 +43,52 @@ def drawn_centroid(feature: dict) -> tuple[float, float]:
 OBJECT_COLOR = "#38d9c0"   # real NMD objects before the change analysis (no priority yet)
 
 
+class MapLock(MacroElement):
+    """A padlock button under the zoom buttons. Click: the map freezes at the current zoom and position (no
+    dragging, wheel, double-click or keyboard zoom; +/- greyed out) and the button turns red. Click again: unlocked.
+    Drawing the study area still works while locked. Runs in the browser only: no Streamlit rerun."""
+    _template = Template("""
+{% macro script(this, kwargs) %}
+(function () {
+  var map = {{ this._parent.get_name() }};
+  var OPEN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/></svg>';
+  var SHUT = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+  var HANDLERS = ["dragging", "touchZoom", "doubleClickZoom", "scrollWheelZoom", "boxZoom", "keyboard"];
+  var Lock = L.Control.extend({
+    options: {position: "topleft"},
+    onAdd: function (m) {
+      var box = L.DomUtil.create("div", "leaflet-bar leaflet-control wcso-map-lock");
+      var btn = L.DomUtil.create("a", "", box);
+      btn.href = "#"; btn.setAttribute("role", "button");
+      btn.setAttribute("aria-label", "Lock map view"); btn.setAttribute("aria-pressed", "false");
+      btn.style.cssText = "display:flex;align-items:center;justify-content:center;color:#333;background:#fff;";
+      btn.innerHTML = OPEN;
+      var locked = false, minZ = m.getMinZoom(), maxZ = m.getMaxZoom();
+      L.DomEvent.disableClickPropagation(box);
+      L.DomEvent.disableScrollPropagation(box);
+      L.DomEvent.on(btn, "click", function (e) {
+        L.DomEvent.preventDefault(e);
+        locked = !locked;
+        HANDLERS.forEach(function (h) { if (m[h]) { locked ? m[h].disable() : m[h].enable(); } });
+        if (locked) { m.setMinZoom(m.getZoom()); m.setMaxZoom(m.getZoom()); }
+        else { m.setMinZoom(minZ); m.setMaxZoom(maxZ); }
+        var zoom = m.getContainer().querySelector(".leaflet-control-zoom");
+        if (zoom) { zoom.style.opacity = locked ? "0.35" : ""; zoom.style.pointerEvents = locked ? "none" : ""; }
+        btn.innerHTML = locked ? SHUT : OPEN;
+        btn.style.background = locked ? "#c0392b" : "#fff";
+        btn.style.color = locked ? "#fff" : "#333";
+        btn.setAttribute("aria-label", locked ? "Unlock map view" : "Lock map view");
+        btn.setAttribute("aria-pressed", locked ? "true" : "false");
+      });
+      return box;
+    }
+  });
+  new Lock().addTo(map);
+})();
+{% endmacro %}
+""")
+
+
 def build_map(center, zoom, selected_pilot: str | None, aoi: dict | None = None,
               aoi_clipped: dict | None = None) -> folium.Map:
     """The fixed part of the map: imagery, pilot counties, study area and drawing tools."""
@@ -52,6 +99,7 @@ def build_map(center, zoom, selected_pilot: str | None, aoi: dict | None = None,
         attr="Esri World Imagery", name="Esri imagery", show=True,
     ).add_to(m)
     folium.TileLayer("OpenStreetMap", name="OpenStreetMap", show=False).add_to(m)
+    MapLock().add_to(m)        # padlock under the +/- buttons (added before the drawing tools, so it sits right below)
 
     def county_style(feat):
         name = feat["properties"]["county"]

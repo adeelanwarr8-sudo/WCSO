@@ -38,9 +38,10 @@ CSS = f"""
 .kpi .val {{ font-size:1.6rem; font-weight:700; color:{COLORS['ink']}; line-height:1.2; margin-top:4px;
              white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }}
 .runline {{ font-size:0.8rem; color:{COLORS['muted']}; margin:6px 0 10px 0; }}
-.legend {{ font-size:0.8rem; line-height:1.9; }}
-.legend span.sw {{ display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:7px;
-                   vertical-align:middle; }}
+.legend {{ font-size:1.2rem; line-height:2.3; }}
+.legend b {{ font-size:1.2rem; display:block; line-height:1.25; margin-bottom:8px; }}
+.legend span.sw {{ display:inline-block; width:24px; height:24px; border-radius:5px; margin-right:12px;
+                   vertical-align:-5px; outline:1px solid rgba(0,0,0,.15); }}
 .empty {{ background:#fff; border:1px dashed #9fb3a7; border-radius:10px; padding:16px 18px;
           font-size:0.9rem; color:{COLORS['muted']}; margin-bottom:12px; }}
 .empty b {{ color:{COLORS['ink']}; }}

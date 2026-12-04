@@ -553,3 +553,11 @@ def test_wetland_sources_and_size_sentence():
     assert any("Wetlands (mires) of **5 ha or more**" in m.value for m in at.markdown)
     sc.set_value("Upload polygons").run()
     assert any("wetland inventory (VMI) or field survey" in c.value for c in at.caption)
+
+
+def test_map_has_lock_button():
+    import wcso_map_view as V
+    html = V.build_map([57.3, 14.0], 10, "Jönköping").get_root().render()
+    assert "wcso-map-lock" in html and "new Lock().addTo" in html
+    assert '"#c0392b"' in html                        # turns red when locked
+    assert "title=" not in html.split("wcso-map-lock")[1].split("addTo")[0]   # no hover text
